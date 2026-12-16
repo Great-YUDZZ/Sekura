@@ -1,0 +1,65 @@
+/*
+ * Sekura Semantic Design Tokens
+ * Clean neutral light theme with high-contrast ink and clear status tokens.
+ * Swap values here to re-theme the application without editing component styles.
+ */
+:root {
+  /* Surface & Canvas */
+  --sekura-canvas: #f7f8fa;
+  --sekura-canvas-subtle: #eff1f5;
+  --sekura-surface: #ffffff;
+  --sekura-surface-elevated: #ffffff;
+  --sekura-surface-muted: #f2f4f7;
+
+  /* Ink / Text */
+  --sekura-ink: #111827;
+  --sekura-ink-secondary: #374151;
+  --sekura-ink-muted: #6b7280;
+  --sekura-ink-inverse: #ffffff;
+
+  /* Borders */
+  --sekura-border: #e2e6ed;
+  --sekura-border-strong: #cbd2df;
+
+  /* Primary Accent (Slate Cobalt - calm, authoritative, non-gradient) */
+  --sekura-accent: #1d4ed8;
+  --sekura-accent-hover: #1e40af;
+  --sekura-accent-soft: #eff6ff;
+  --sekura-accent-border: #bfdbfe;
+
+  /* Semantic Status: Success / Safe */
+  --sekura-status-success-bg: #ecfdf3;
+  --sekura-status-success-fg: #067647;
+  --sekura-status-success-border: #abefc6;
+
+  /* Semantic Status: Warning / Pending HITL */
+  --sekura-status-warning-bg: #fffaeb;
+  --sekura-status-warning-fg: #b54708;
+  --sekura-status-warning-border: #fedf89;
+
+  /* Semantic Status: Danger / Incident / Blocked */
+  --sekura-status-danger-bg: #fef3f2;
+  --sekura-status-danger-fg: #b42318;
+  --sekura-status-danger-border: #fecdca;
+
+  /* Semantic Status: Info / Investigation */
+  --sekura-status-info-bg: #eff8ff;
+  --sekura-status-info-fg: #175cd3;
+  --sekura-status-info-border: #b2ddff;
+
+  /* Semantic Status: Neutral */
+  --sekura-status-neutral-bg: #f3f4f6;
+  --sekura-status-neutral-fg: #374151;
+  --sekura-status-neutral-border: #d1d5db;
+
+  /* Typography */
+  --sekura-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --sekura-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Radii & Elevation */
+  --sekura-radius-sm: 6px;
+  --sekura-radius-md: 10px;
+  --sekura-radius-lg: 14px;
+  --sekura-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --sekura-shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08);
+}

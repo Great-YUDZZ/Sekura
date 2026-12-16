@@ -1,0 +1,17 @@
+# Environment & secrets
+.env
+backend/.env
+frontend/.env
+*.local
+
+# Binaries & build outputs
+backend/bin/
+backend/server
+backend/seed
+frontend/dist/
+frontend/node_modules/
+
+# Logs & uploads
+*.log
+uploads/
+tmp/

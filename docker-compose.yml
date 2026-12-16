@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: sekura-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: sekura_dev_password
+      POSTGRES_DB: sekura_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - sekura_pgdata:/var/lib/postgresql/data
+      - ./db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sekura_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  sekura_pgdata:

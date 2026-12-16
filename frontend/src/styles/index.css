@@ -1,0 +1,56 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    background-color: var(--sekura-canvas);
+    color: var(--sekura-ink);
+    font-family: var(--sekura-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--sekura-font-mono);
+  }
+}
+
+@keyframes sekura-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.sekura-skeleton {
+  background-color: var(--sekura-canvas-subtle);
+  animation: sekura-pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.sekura-card {
+  background-color: var(--sekura-surface);
+  border: 1px solid var(--sekura-border);
+  border-radius: var(--sekura-radius-md);
+  box-shadow: var(--sekura-shadow-sm);
+}
+
+.sekura-focus-ring:focus-visible {
+  outline: 2px solid var(--sekura-accent);
+  outline-offset: 2px;
+}
