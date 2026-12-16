@@ -8,6 +8,7 @@ import (
 )
 
 type UserRepository interface {
+	Create(ctx context.Context, u *domain.User) error
 	GetByEmail(ctx context.Context, email string) (*domain.User, error)
 	GetByID(ctx context.Context, id string) (*domain.User, error)
 	GetByRole(ctx context.Context, role domain.UserRole) (*domain.User, error)
@@ -64,11 +65,17 @@ type SimRepository interface {
 	ListCanaryNames(ctx context.Context, limit int) ([]string, error)
 }
 
+type SettingsRepository interface {
+	Get(ctx context.Context) (*domain.OrganizationSettings, error)
+	Save(ctx context.Context, s *domain.OrganizationSettings) error
+}
+
 type Stores struct {
-	Users   UserRepository
-	Permits PermitRepository
-	Cases   CaseRepository
-	Drafts  DraftRepository
-	Audit   AuditRepository
-	Sim     SimRepository
+	Users    UserRepository
+	Permits  PermitRepository
+	Cases    CaseRepository
+	Drafts   DraftRepository
+	Audit    AuditRepository
+	Sim      SimRepository
+	Settings SettingsRepository
 }

@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Server,
   ChevronsUpDown,
+  SlidersHorizontal,
 } from "lucide-react";
 import { api } from "../../lib/api";
 import type { User, UserRole } from "../../types/sekura";
@@ -17,6 +18,7 @@ const navItems = [
   ["export-gate", "Gerbang Ekspor", ShieldCheck],
   ["report-intake", "Laporan Manual", FilePlus2],
   ["audit-inbox", "Audit Log & Inbox", Inbox],
+  ["setup", "Setup & Integrasi", SlidersHorizontal],
 ] as const;
 export type AppNavRoute = (typeof navItems)[number][0];
 interface AppShellProps {
@@ -57,9 +59,13 @@ export function AppShell({
       clearInterval(timer);
     };
   }, []);
+  const visibleNavItems = navItems.filter(
+    ([id]) =>
+      id !== "setup" || user.role === "cto" || user.role === "backup_approver",
+  );
   const nav = (
     <nav aria-label="Ruang kerja">
-      {navItems.map(([id, title, Icon]) => (
+      {visibleNavItems.map(([id, title, Icon]) => (
         <button
           key={id}
           aria-current={activeNav === id ? "page" : undefined}

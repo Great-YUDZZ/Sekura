@@ -57,12 +57,13 @@ func NewPostgresStores(ctx context.Context, dbURLApp, dbURLSimRO string) (*Store
 	}
 
 	stores := &Stores{
-		Users:   &pgUserRepo{pool: appPool},
-		Permits: &pgPermitRepo{pool: appPool},
-		Cases:   &pgCaseRepo{pool: appPool},
-		Drafts:  &pgDraftRepo{pool: appPool},
-		Audit:   &pgAuditRepo{pool: appPool},
-		Sim:     &pgSimRepo{pool: simPool},
+		Users:    &pgUserRepo{pool: appPool},
+		Permits:  &pgPermitRepo{pool: appPool},
+		Cases:    &pgCaseRepo{pool: appPool},
+		Drafts:   &pgDraftRepo{pool: appPool},
+		Audit:    &pgAuditRepo{pool: appPool},
+		Sim:      NewDynamicSimRepository(&pgSimRepo{pool: simPool}),
+		Settings: &pgSettingsRepo{pool: appPool},
 	}
 
 	return stores, cleanup, nil

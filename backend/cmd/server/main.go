@@ -77,27 +77,30 @@ func main() {
 	toolReg := tools.NewRegistry(stores)
 	hub := agent.NewSSEHub()
 
-	var provider agent.LLMProvider
+	var initialProvider agent.LLMProvider
 	if strings.TrimSpace(cfg.GeminiAPIKey) != "" {
 		gp, err := agent.NewGeminiProvider(initCtx, cfg.GeminiAPIKey, cfg.GeminiModel)
 		if err != nil {
 			log.Printf("GeminiProvider init failed (%v); using MockProvider", err)
-			provider = agent.NewMockProvider()
+			initialProvider = agent.NewMockProvider()
 		} else {
-			provider = gp
+			initialProvider = gp
 		}
 	} else {
-		provider = agent.NewMockProvider()
+		initialProvider = agent.NewMockProvider()
 	}
-	log.Printf("Agent LLM provider active: %s", provider.Name())
+	dynProvider := agent.NewDynamicProvider(initialProvider)
+	log.Printf("Agent LLM provider active: %s", dynProvider.Name())
 
-	orchestrator := agent.NewOrchestrator(provider, &toolRunnerAdapter{reg: toolReg}, stores.Cases, hub)
+	orchestrator := agent.NewOrchestrator(dynProvider, &toolRunnerAdapter{reg: toolReg}, stores.Cases, hub)
 
 	auditLogger := service.NewAuditLogger(stores.Audit)
 	gateSvc := service.NewGateService(stores.Permits, stores.Cases, auditLogger)
 	reportSvc := service.NewReportService(stores.Cases, auditLogger)
 	hitlSvc := service.NewHITLService(stores.Cases, stores.Drafts, auditLogger)
 	dispatcherSvc := service.NewDispatcherService(stores.Cases, stores.Drafts, auditLogger)
+	secretBox := security.NewSecretBox(cfg.JWTSecret)
+	setupSvc := service.NewSetupService(stores.Settings, stores.Users, stores.Sim, dynProvider, secretBox, auditLogger)
 
 	router := httpapi.NewRouter(httpapi.Dependencies{
 		Stores:       stores,
@@ -107,11 +110,13 @@ func main() {
 		HITL:         hitlSvc,
 		Dispatcher:   dispatcherSvc,
 		Audit:        auditLogger,
+		Setup:        setupSvc,
 		Orchestrator: orchestrator,
 		SSEHub:       hub,
 		CORSOrigin:   cfg.CORSOrigin,
 		StorageMode:  storageMode,
-		LLMProvider:  provider.Name(),
+		LLMProvider:  dynProvider.Name(),
+		LLMNameFunc:  dynProvider.Name,
 	})
 
 	addr := ":" + cfg.Port

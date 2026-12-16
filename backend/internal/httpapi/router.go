@@ -29,11 +29,13 @@ type Dependencies struct {
 	HITL         *service.HITLService
 	Dispatcher   *service.DispatcherService
 	Audit        *service.AuditLogger
+	Setup        *service.SetupService
 	Orchestrator *agent.Orchestrator
 	SSEHub       *agent.SSEHub
 	CORSOrigin   string
 	StorageMode  string
 	LLMProvider  string
+	LLMNameFunc  func() string
 }
 
 // NewRouter builds the Chi router with CORS, logging, auth middleware, and all Sekura API routes.
@@ -59,17 +61,35 @@ func NewRouter(deps Dependencies) http.Handler {
 		drafts:     deps.Stores.Drafts,
 	}
 	auditH := &AuditHandler{audit: deps.Audit, drafts: deps.Stores.Drafts}
+	var setupH *SetupHandler
+	if deps.Setup != nil {
+		setupH = &SetupHandler{setup: deps.Setup, auth: deps.Auth}
+	}
 
 	r.Route("/api", func(api chi.Router) {
 		api.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+			llmName := deps.LLMProvider
+			if deps.LLMNameFunc != nil {
+				llmName = deps.LLMNameFunc()
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"status":       "ok",
 				"service":      "sekura-backend",
 				"storage_mode": deps.StorageMode,
-				"llm_provider": deps.LLMProvider,
+				"llm_provider": llmName,
 				"time":         time.Now().UTC().Format(time.RFC3339),
 			})
 		})
+
+		if setupH != nil {
+			api.Route("/setup", func(setupR chi.Router) {
+				setupR.Get("/status", setupH.GetStatus)
+				setupR.Post("/test-db", setupH.TestDB)
+				setupR.Post("/test-llm", setupH.TestLLM)
+				setupR.Post("/complete", setupH.CompleteSetup)
+				setupR.With(requireAuth(deps.Auth)).Put("/settings", setupH.UpdateSettings)
+			})
+		}
 
 		api.Route("/auth", func(authR chi.Router) {
 			authR.Post("/login", authH.Login)

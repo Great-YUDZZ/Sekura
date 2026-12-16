@@ -11,6 +11,7 @@ import { ExportGatePage } from "./pages/ExportGatePage";
 import { ReportIntakePage } from "./pages/ReportIntakePage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { AuditAndInboxPage } from "./pages/AuditAndInboxPage";
+import { SetupWizardPage } from "./pages/SetupWizardPage";
 
 function readPath() {
   if (location.hash.startsWith("#/"))
@@ -27,6 +28,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [setupCompleted, setSetupCompleted] = useState<boolean | null>(null);
   const { pushToast } = useToast();
   const publicPage = path === "/" || path === "/login";
   function go(url: string) {
@@ -34,6 +36,20 @@ export function App() {
     setPath(url);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+  useEffect(() => {
+    let active = true;
+    api
+      .getSetupStatus()
+      .then((res) => {
+        if (active) setSetupCompleted(res.setup_completed);
+      })
+      .catch(() => {
+        if (active) setSetupCompleted(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   useEffect(() => {
     const pop = () => setPath(readPath());
     const expire = () => {
@@ -95,6 +111,17 @@ export function App() {
       setBusy(false);
     }
   }
+  if (setupCompleted === false) {
+    return (
+      <SetupWizardPage
+        mode="first_run"
+        onCompleted={() => {
+          setSetupCompleted(true);
+          go("/login");
+        }}
+      />
+    );
+  }
   if (path === "/") return <LandingPage onLoginSuccess={login} />;
   if (!publicPage && checking) return <LoadingSkeleton />;
   if (!publicPage && failed && !user)
@@ -106,7 +133,7 @@ export function App() {
         </button>
       </div>
     );
-  if (!user || publicPage) return <LoginPage onLoginSuccess={login} />;
+  if (!user || path === "/login") return <LoginPage onLoginSuccess={login} />;
   const detail = path.match(/^\/cases\/([^/]+)$/);
   const navigate = (nav: AppNavRoute) => go("/" + nav);
   const open = (id: string) => go("/cases/" + encodeURIComponent(id));
@@ -134,6 +161,8 @@ export function App() {
         <ExportGatePage currentUser={user} onOpenCase={open} />
       ) : path === "/audit-inbox" ? (
         <AuditAndInboxPage />
+      ) : path === "/setup" ? (
+        <SetupWizardPage mode="settings" currentUser={user} />
       ) : (
         <h1>404 · Halaman tidak ditemukan</h1>
       )}

@@ -18,6 +18,12 @@ import type {
   UpdateDraftPayload,
   User,
   UserRole,
+  SetupStatus,
+  SetupUpdatePayload,
+  TestDBResult,
+  TestLLMResult,
+  SetupDBMode,
+  SetupAIProvider,
 } from "../types/sekura";
 
 export class ApiError extends Error {
@@ -112,6 +118,48 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   health: () =>
     request<{ storage_mode: string; llm_provider: string }>("/api/health"),
+
+  // Setup Wizard & Integrasi Self-Hosted
+  getSetupStatus(): Promise<SetupStatus> {
+    return request<SetupStatus>("/api/setup/status");
+  },
+
+  testSetupDB(payload: {
+    db_mode: SetupDBMode;
+    target_db_url: string;
+  }): Promise<TestDBResult> {
+    return request<TestDBResult>("/api/setup/test-db", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  testSetupLLM(payload: {
+    ai_provider: SetupAIProvider;
+    ai_base_url: string;
+    ai_model: string;
+    ai_api_key: string;
+  }): Promise<TestLLMResult> {
+    return request<TestLLMResult>("/api/setup/test-llm", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  completeSetup(payload: SetupUpdatePayload): Promise<SetupStatus> {
+    return request<SetupStatus>("/api/setup/complete", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateSetupSettings(payload: SetupUpdatePayload): Promise<SetupStatus> {
+    return request<SetupStatus>("/api/setup/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
+
   // Autentikasi
   login(email: string, password: string): Promise<{ user: User }> {
     return request<{ user: User }>("/api/auth/login", {
