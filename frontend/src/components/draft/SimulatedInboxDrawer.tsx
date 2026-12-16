@@ -1,120 +1,84 @@
-import { Inbox, RefreshCw, X } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
+import { api } from "../../lib/api";
 import type { DispatchedNotice } from "../../types/sekura";
-import { EmptyState } from "../boundary/EmptyState";
-import { LoadingSkeleton } from "../boundary/LoadingSkeleton";
+import { Modal } from "../layout/UI";
 import { DraftHashBadge } from "./DraftHashBadge";
+import { LoadingSkeleton } from "../boundary/LoadingSkeleton";
+import { EmptyState } from "../boundary/EmptyState";
 
-interface SimulatedInboxDrawerProps {
+export function Inbox({ notices }: { notices: DispatchedNotice[] }) {
+  return notices.length === 0 ? (
+    <EmptyState
+      title="Inbox simulasi kosong"
+      description="Surat yang berhasil dikirim Dispatcher akan muncul di sini."
+    />
+  ) : (
+    <div className="space-y-3">
+      {notices.map((n) => (
+        <details key={n.id} className="sekura-card p-5">
+          <summary>
+            <span className="tag ok mr-3">Terkirim</span>
+            <b>{n.subject}</b>
+            <span className="block muted mt-2">
+              {n.recipient_type === "regulator" ? "Regulator" : "Subjek Data"} ·{" "}
+              {n.recipient_addr} ·{" "}
+              <time className="font-mono text-xs">
+                {new Date(n.dispatched_at).toLocaleString("id-ID")}
+              </time>
+            </span>
+          </summary>
+          <div className="space-y-4 mt-5">
+            <p className="muted text-xs">
+              SHA-256 diverifikasi Dispatcher sebelum pengiriman
+            </p>
+            <DraftHashBadge contentHash={n.content_hash} />
+            <pre className="whitespace-pre-wrap! wrap-anywhere! bg-gray-50 p-4 text-sm">
+              {n.body_markdown}
+            </pre>
+            <a className="btn" href={api.getDraftPdfUrl(n.draft_id)} download>
+              <Download />
+              Unduh PDF
+            </a>
+          </div>
+        </details>
+      ))}
+    </div>
+  );
+}
+interface Props {
   open: boolean;
   onClose: () => void;
   notices: DispatchedNotice[];
-  loading?: boolean;
-  filterCaseId?: string;
-  onRefresh?: () => Promise<void>;
+  loading: boolean;
+  filterCaseId: string;
+  onRefresh: () => Promise<void>;
+  error?: string;
 }
-
 export function SimulatedInboxDrawer({
   open,
   onClose,
   notices,
-  loading = false,
+  loading,
   filterCaseId,
   onRefresh,
-}: SimulatedInboxDrawerProps) {
+  error,
+}: Props) {
   if (!open) return null;
-
-  const visibleNotices = filterCaseId
-    ? notices.filter((n) => n.case_id === filterCaseId)
-    : notices;
-
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div className="fixed inset-0 bg-black/40" onClick={onClose} />
-      <aside
-        aria-label="Inbox Simulasi Regulator dan Subjek Data"
-        className="relative z-10 w-full max-w-xl bg-[var(--sekura-surface)] border-l border-[var(--sekura-border)] h-full flex flex-col shadow-[var(--sekura-shadow-md)]"
-      >
-        <div className="px-5 py-4 border-b border-[var(--sekura-border)] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Inbox className="w-5 h-5 text-[var(--sekura-accent)] shrink-0" />
-            <div className="min-w-0">
-              <h2 className="text-base font-semibold text-[var(--sekura-ink)] truncate">
-                Inbox Simulasi Pengiriman Surat
-              </h2>
-              <p className="text-xs text-[var(--sekura-ink-muted)] truncate">
-                Komdigi / Lembaga PDP & Subjek Data Terdampak
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {onRefresh ? (
-              <button
-                type="button"
-                onClick={() => {
-                  void onRefresh();
-                }}
-                aria-label="Muat ulang inbox"
-                className="p-2 rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border)] text-[var(--sekura-ink-secondary)] hover:bg-[var(--sekura-surface-muted)] cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Tutup drawer inbox"
-              className="p-2 rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border)] text-[var(--sekura-ink-secondary)] hover:bg-[var(--sekura-surface-muted)] cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {loading ? (
-            <LoadingSkeleton variant="cards" rows={3} />
-          ) : visibleNotices.length === 0 ? (
-            <EmptyState
-              title="Belum ada surat terkirim"
-              description="Surat pemberitahuan yang telah disetujui pada HITL 2 dan dikirim oleh Dispatcher akan muncul di sini."
-            />
-          ) : (
-            visibleNotices.map((notice) => (
-              <article
-                key={notice.id}
-                className="sekura-card p-4 space-y-3 bg-[var(--sekura-canvas)]"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase bg-[var(--sekura-accent-soft)] text-[var(--sekura-accent)] border border-[var(--sekura-accent-border)]">
-                    {notice.recipient_type === "regulator"
-                      ? "Regulator (Komdigi)"
-                      : "Subjek Data"}
-                  </span>
-                  <span className="text-xs text-[var(--sekura-ink-muted)]">
-                    {new Date(notice.dispatched_at).toLocaleString("id-ID")}
-                  </span>
-                </div>
-
-                <div>
-                  <p className="text-xs text-[var(--sekura-ink-muted)]">
-                    Kepada: <span className="font-medium text-[var(--sekura-ink)]">{notice.recipient_addr}</span>
-                  </p>
-                  <h3 className="text-sm font-semibold text-[var(--sekura-ink)] mt-1">
-                    {notice.subject}
-                  </h3>
-                </div>
-
-                <DraftHashBadge contentHash={notice.content_hash} />
-
-                <pre className="p-3 rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-surface)] border border-[var(--sekura-border)] text-xs font-mono text-[var(--sekura-ink-secondary)] whitespace-pre-wrap break-words max-h-64 overflow-y-auto">
-                  {notice.body_markdown}
-                </pre>
-              </article>
-            ))
-          )}
-        </div>
-      </aside>
-    </div>
+    <Modal title="Inbox Simulasi" drawer close={onClose}>
+      <button disabled={loading} className="btn" onClick={onRefresh}>
+        <RefreshCw />
+        Muat ulang
+      </button>
+      {loading ? (
+        <LoadingSkeleton />
+      ) : error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : (
+        <Inbox notices={notices.filter((n) => n.case_id === filterCaseId)} />
+      )}
+    </Modal>
   );
 }

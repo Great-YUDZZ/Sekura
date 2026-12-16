@@ -1,9 +1,6 @@
 import type { CasePriority, CaseSource, CaseState } from "../../types/sekura";
 
-const stateConfig: Record<
-  CaseState,
-  { label: string; toneClass: string }
-> = {
+const stateConfig: Record<CaseState, { label: string; toneClass: string }> = {
   dugaan: {
     label: "Dugaan",
     toneClass:
@@ -20,12 +17,12 @@ const stateConfig: Record<
       "bg-[var(--sekura-status-warning-bg)] text-[var(--sekura-status-warning-fg)] border-[var(--sekura-status-warning-border)]",
   },
   sah: {
-    label: "Sah / Dilepaskan",
+    label: "Sah",
     toneClass:
       "bg-[var(--sekura-status-success-bg)] text-[var(--sekura-status-success-fg)] border-[var(--sekura-status-success-border)]",
   },
   nyaris_bocor: {
-    label: "Nyaris Bocor (Diblokir)",
+    label: "Nyaris Bocor",
     toneClass:
       "bg-[var(--sekura-status-warning-bg)] text-[var(--sekura-status-warning-fg)] border-[var(--sekura-status-warning-border)]",
   },

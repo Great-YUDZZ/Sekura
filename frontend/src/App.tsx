@@ -1,201 +1,142 @@
-import { useCallback, useEffect, useState } from "react";
-import { ApiError, api } from "./lib/api";
+import { useEffect, useState } from "react";
+import { api, ApiError } from "./lib/api";
 import type { User, UserRole } from "./types/sekura";
 import { useToast } from "./components/boundary/ToastProvider";
 import { LoadingSkeleton } from "./components/boundary/LoadingSkeleton";
 import { AppShell, type AppNavRoute } from "./components/layout/AppShell";
 import { LoginPage } from "./pages/LoginPage";
+import { LandingPage } from "./pages/LandingPage";
 import { CasesDashboardPage } from "./pages/CasesDashboardPage";
 import { ExportGatePage } from "./pages/ExportGatePage";
 import { ReportIntakePage } from "./pages/ReportIntakePage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { AuditAndInboxPage } from "./pages/AuditAndInboxPage";
 
-type AppRouteState =
-  | { view: "cases" }
-  | { view: "export-gate" }
-  | { view: "report-intake" }
-  | { view: "audit-inbox" }
-  | { view: "case-detail"; caseId: string };
-
-function parseHashRoute(): AppRouteState {
-  const hash = window.location.hash.replace(/^#/, "");
-  if (hash.startsWith("/cases/")) {
-    const id = decodeURIComponent(hash.slice("/cases/".length));
-    if (id) {
-      return { view: "case-detail", caseId: id };
-    }
-  }
-  if (hash === "/export-gate") return { view: "export-gate" };
-  if (hash === "/report-intake") return { view: "report-intake" };
-  if (hash === "/audit-inbox") return { view: "audit-inbox" };
-  return { view: "cases" };
+function readPath() {
+  if (location.hash.startsWith("#/"))
+    history.replaceState(
+      null,
+      "",
+      "/" + location.hash.slice(2).replace(/^\/+/, ""),
+    );
+  return location.pathname.replace(/\/$/, "") || "/";
 }
-
-function writeHashRoute(route: AppRouteState) {
-  let targetHash = "#/cases";
-  switch (route.view) {
-    case "cases":
-      targetHash = "#/cases";
-      break;
-    case "export-gate":
-      targetHash = "#/export-gate";
-      break;
-    case "report-intake":
-      targetHash = "#/report-intake";
-      break;
-    case "audit-inbox":
-      targetHash = "#/audit-inbox";
-      break;
-    case "case-detail":
-      targetHash = `#/cases/${encodeURIComponent(route.caseId)}`;
-      break;
-  }
-  if (window.location.hash !== targetHash) {
-    window.location.hash = targetHash;
-  }
-}
-
 export function App() {
-  const { pushToast } = useToast();
+  const [path, setPath] = useState(readPath);
   const [user, setUser] = useState<User | null>(null);
-  const [checkingSession, setCheckingSession] = useState(true);
-  const [switchingRole, setSwitchingRole] = useState(false);
-  const [route, setRoute] = useState<AppRouteState>(() => parseHashRoute());
-
-  const navigate = useCallback((next: AppRouteState) => {
-    writeHashRoute(next);
-    setRoute(next);
-  }, []);
-
+  const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const { pushToast } = useToast();
+  const publicPage = path === "/" || path === "/login";
+  function go(url: string) {
+    if (location.pathname !== url) history.pushState(null, "", url);
+    setPath(url);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }
   useEffect(() => {
-    const onHashChange = () => {
-      setRoute(parseHashRoute());
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
-
-  useEffect(() => {
-    let mounted = true;
-    const verifySession = async () => {
-      try {
-        const res = await api.me();
-        if (mounted) {
-          setUser(res.user);
-        }
-      } catch {
-        if (mounted) {
-          setUser(null);
-        }
-      } finally {
-        if (mounted) {
-          setCheckingSession(false);
-        }
-      }
-    };
-    void verifySession();
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  const handleSwitchRole = async (role: UserRole) => {
-    setSwitchingRole(true);
-    try {
-      const res = await api.demoLogin(role);
-      setUser(res.user);
+    const pop = () => setPath(readPath());
+    const expire = () => {
+      setUser(null);
       pushToast({
-        tone: "info",
-        title: "Peran Demo Diperbarui",
-        description: `Sekarang aktif sebagai ${res.user.name} (${res.user.role}).`,
+        tone: "warning",
+        title: "Sesi berakhir. Silakan masuk kembali.",
       });
-    } catch (err) {
+    };
+    window.addEventListener("popstate", pop);
+    window.addEventListener("hashchange", pop);
+    window.addEventListener("sessionExpired", expire);
+    return () => {
+      window.removeEventListener("popstate", pop);
+      window.removeEventListener("hashchange", pop);
+      window.removeEventListener("sessionExpired", expire);
+    };
+  }, [pushToast]);
+  useEffect(() => {
+    if (publicPage || user) return;
+    let active = true;
+    api
+      .me()
+      .then((x) => {
+        if (active) setUser(x.user);
+      })
+      .catch((e) => {
+        if (active && e.status !== 401) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setChecking(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [publicPage, user]);
+  function login(u: User) {
+    setUser(u);
+    setChecking(false);
+    if (publicPage) go("/cases");
+  }
+  async function switchAccount(role?: UserRole) {
+    setBusy(true);
+    try {
+      if (role) {
+        login((await api.demoLogin(role)).user);
+        pushToast({ tone: "info", title: "Peran demo diperbarui" });
+      } else {
+        await api.logout();
+        setUser(null);
+        go("/login");
+      }
+    } catch (e) {
       pushToast({
         tone: "error",
-        title: "Gagal Mengganti Peran",
-        description:
-          err instanceof ApiError ? err.message : "Terjadi kesalahan server.",
+        title: e instanceof ApiError ? e.message : "Server tidak terjangkau",
       });
     } finally {
-      setSwitchingRole(false);
+      setBusy(false);
     }
-  };
-
-  const handleLogout = async () => {
-    try {
-      await api.logout();
-    } catch {
-      // Tetap bersihkan sesi klien meskipun cookie sudah kedaluwarsa
-    } finally {
-      setUser(null);
-      navigate({ view: "cases" });
-      pushToast({
-        tone: "info",
-        title: "Sesi Diakhiri",
-        description: "Anda telah keluar dari Sekura.",
-      });
-    }
-  };
-
-  if (checkingSession) {
+  }
+  if (path === "/") return <LandingPage onLoginSuccess={login} />;
+  if (!publicPage && checking) return <LoadingSkeleton />;
+  if (!publicPage && failed && !user)
     return (
-      <div className="min-h-screen bg-[var(--sekura-canvas)] flex items-center justify-center p-6">
-        <div className="w-full max-w-xl">
-          <LoadingSkeleton variant="cards" rows={2} />
-        </div>
+      <div className="p-10">
+        Sesi tidak dapat diperiksa.{" "}
+        <button className="btn" onClick={() => location.reload()}>
+          Coba lagi
+        </button>
       </div>
     );
-  }
-
-  if (!user) {
-    return <LoginPage onLoginSuccess={(loggedInUser) => setUser(loggedInUser)} />;
-  }
-
-  const activeNav: AppNavRoute =
-    route.view === "case-detail" ? "cases" : route.view;
-
+  if (!user || publicPage) return <LoginPage onLoginSuccess={login} />;
+  const detail = path.match(/^\/cases\/([^/]+)$/);
+  const navigate = (nav: AppNavRoute) => go("/" + nav);
+  const open = (id: string) => go("/cases/" + encodeURIComponent(id));
   return (
     <AppShell
       user={user}
-      activeNav={activeNav}
-      onNavigate={(nav) => navigate({ view: nav })}
-      onSwitchRole={handleSwitchRole}
-      onLogout={handleLogout}
-      switchingRole={switchingRole}
+      activeNav={detail ? "cases" : (path.slice(1) as AppNavRoute)}
+      onNavigate={navigate}
+      switchingRole={busy}
+      onSwitchRole={switchAccount}
+      onLogout={() => switchAccount()}
     >
-      {route.view === "cases" ? (
-        <CasesDashboardPage
-          onSelectCase={(caseId) => navigate({ view: "case-detail", caseId })}
-          onNavigate={(nav) => navigate({ view: nav })}
-        />
-      ) : null}
-
-      {route.view === "export-gate" ? (
-        <ExportGatePage
-          currentUser={user}
-          onOpenCase={(caseId) => navigate({ view: "case-detail", caseId })}
-        />
-      ) : null}
-
-      {route.view === "report-intake" ? (
-        <ReportIntakePage
-          onCaseCreated={(caseId) => navigate({ view: "case-detail", caseId })}
-        />
-      ) : null}
-
-      {route.view === "case-detail" ? (
+      {detail ? (
         <CaseDetailPage
-          caseId={route.caseId}
+          caseId={detail[1]}
           currentUser={user}
-          onBack={() => navigate({ view: "cases" })}
-          onSwitchRole={handleSwitchRole}
+          onBack={() => navigate("cases")}
+          onSwitchRole={switchAccount}
         />
-      ) : null}
-
-      {route.view === "audit-inbox" ? <AuditAndInboxPage /> : null}
+      ) : path === "/cases" ? (
+        <CasesDashboardPage onSelectCase={open} onNavigate={navigate} />
+      ) : path === "/report-intake" ? (
+        <ReportIntakePage onCaseCreated={open} />
+      ) : path === "/export-gate" ? (
+        <ExportGatePage currentUser={user} onOpenCase={open} />
+      ) : path === "/audit-inbox" ? (
+        <AuditAndInboxPage />
+      ) : (
+        <h1>404 · Halaman tidak ditemukan</h1>
+      )}
     </AppShell>
   );
 }
-
-export default App;

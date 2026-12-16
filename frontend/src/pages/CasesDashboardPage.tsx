@@ -1,243 +1,286 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { verifiedSubjects } from "../lib/trace";
+import { useEffect, useState } from "react";
 import {
-  FileWarning,
+  Plus,
   RefreshCw,
   Search,
-  ShieldAlert,
   ShieldCheck,
+  FolderOpen,
+  Users,
+  UserRoundCheck,
 } from "lucide-react";
-import { ApiError, api } from "../lib/api";
-import type { Case, CaseState } from "../types/sekura";
-import { LoadingSkeleton } from "../components/boundary/LoadingSkeleton";
-import { EmptyState } from "../components/boundary/EmptyState";
-import { ErrorBanner } from "../components/boundary/ErrorBoundary";
+import { api, ApiError } from "../lib/api";
+import type { Case, CaseDetailResponse } from "../types/sekura";
 import { CaseTable } from "../components/cases/CaseTable";
+import { LoadingSkeleton } from "../components/boundary/LoadingSkeleton";
+import { ErrorBanner } from "../components/boundary/ErrorBoundary";
+import { EmptyState } from "../components/boundary/EmptyState";
 import type { AppNavRoute } from "../components/layout/AppShell";
 
-interface CasesDashboardPageProps {
-  onSelectCase: (caseId: string) => void;
-  onNavigate: (route: AppNavRoute) => void;
+const closed = (c: Case) =>
+  ["sah", "nyaris_bocor", "terkirim"].includes(c.state);
+const waiting = (c: Case) =>
+  ["menunggu_keputusan", "draf_disusun", "menunggu_approval"].includes(c.state);
+const filters: Record<string, (c: Case) => boolean> = {
+  Semua: () => true,
+  "Perlu HITL": waiting,
+  "Insiden 72 Jam": (c) => !!c.deadline_at && !closed(c),
+  Selesai: closed,
+};
+function summarize(detail: CaseDetailResponse) {
+  const count = verifiedSubjects(detail.traces ?? []);
+  return {
+    hashes: [...(detail.drafts ?? []), ...(detail.evidences ?? [])].map(
+      (x) => x.content_hash,
+    ),
+    counts: count === undefined ? [] : [count],
+  };
 }
-
 export function CasesDashboardPage({
   onSelectCase,
   onNavigate,
-}: CasesDashboardPageProps) {
+}: {
+  onSelectCase: (id: string) => void;
+  onNavigate: (route: AppNavRoute) => void;
+}) {
   const [cases, setCases] = useState<Case[]>([]);
+  const [summary, setSummary] = useState<
+    Record<string, ReturnType<typeof summarize>>
+  >({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [stateFilter, setStateFilter] = useState<string>("all");
-
-  const loadCases = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.listCases();
-      setCases(res.cases ?? []);
-    } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "Gagal memuat daftar kasus dari server.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  const [indexing, setIndexing] = useState(true);
+  const [partial, setPartial] = useState(false);
+  const [error, setError] = useState("");
+  const [query, search] = useState("");
+  const [filter, select] = useState("Semua");
+  const [order, sort] = useState("Terbaru");
+  const [page, jump] = useState(0);
+  const [revision, reload] = useState(0);
   useEffect(() => {
-    void loadCases();
-  }, [loadCases]);
-
-  const metrics = useMemo(() => {
-    const waitingHitl = cases.filter(
-      (c) =>
-        c.state === "menunggu_keputusan" || c.state === "menunggu_approval",
-    ).length;
-    const active72h = cases.filter(
-      (c) =>
-        Boolean(c.deadline_at) &&
-        c.state !== "terkirim" &&
-        c.state !== "sah" &&
-        c.state !== "nyaris_bocor",
-    ).length;
-    const sent = cases.filter((c) => c.state === "terkirim").length;
-    return {
-      total: cases.length,
-      waitingHitl,
-      active72h,
-      sent,
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError("");
+      setPartial(false);
+      setSummary({});
+      setIndexing(true);
+      try {
+        const list = (await api.listCases()).cases ?? [];
+        if (!active) return;
+        setCases(list);
+        setLoading(false);
+        // The list omits hashes and subject counts. Bound concurrent reads and retain only the index.
+        const index: typeof summary = {};
+        const queue = list.values();
+        await Promise.all(
+          Array.from({ length: 4 }, async () => {
+            for (const c of queue) {
+              if (!active) return;
+              try {
+                index[c.id] = summarize(await api.getCaseDetail(c.id));
+              } catch {
+                if (active) setPartial(true);
+              }
+            }
+          }),
+        );
+        if (active) setSummary(index);
+      } catch (e) {
+        if (active)
+          setError(
+            e instanceof ApiError ? e.message : "Gagal menghubungi server.",
+          );
+      } finally {
+        if (active) {
+          setLoading(false);
+          setIndexing(false);
+        }
+      }
+    }
+    void load();
+    return () => {
+      active = false;
     };
-  }, [cases]);
-
-  const filteredCases = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return cases.filter((item) => {
-      const matchesState =
-        stateFilter === "all" || item.state === (stateFilter as CaseState);
-      const matchesQuery =
-        !q ||
-        item.title.toLowerCase().includes(q) ||
-        item.summary.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q);
-      return matchesState && matchesQuery;
-    });
-  }, [cases, searchQuery, stateFilter]);
-
+  }, [revision]);
+  const q = query.trim().toLowerCase();
+  const rows = cases
+    .filter(
+      (c) =>
+        filters[filter](c) &&
+        [c.title, c.id, c.summary, ...(summary[c.id]?.hashes ?? [])].some((x) =>
+          x.toLowerCase().includes(q),
+        ),
+    )
+    .sort((a, b) =>
+      order === "Tenggat terdekat"
+        ? (Date.parse(a.deadline_at ?? "") || Infinity) -
+          (Date.parse(b.deadline_at ?? "") || Infinity)
+        : (Date.parse(b.updated_at) - Date.parse(a.updated_at)) *
+          (order === "Terbaru" ? 1 : -1),
+    );
+  const counts = Object.values(summary).flatMap((x) => x.counts);
+  const refresh = () => {
+    jump(0);
+    reload(revision + 1);
+  };
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <div className="stack">
+      <div className="heading">
         <div>
-          <h1 className="text-xl font-bold text-[var(--sekura-ink)]">
-            Pusat Kasus & Countdown 3x24 Jam
-          </h1>
-          <p className="text-sm text-[var(--sekura-ink-muted)] mt-1">
-            Pantau dugaan insiden dari gerbang ekspor maupun laporan manual beserta tenggat Pasal 46 UU PDP.
+          <h1>Dashboard Kasus</h1>
+          <p>
+            Pantau investigasi, keputusan manusia, dan tenggat pemberitahuan.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate("export-gate")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] text-[var(--sekura-ink-secondary)] hover:bg-[var(--sekura-surface-muted)] transition-colors cursor-pointer"
-          >
-            <ShieldCheck className="w-4 h-4" />
-            Uji Gerbang Ekspor
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate("report-intake")}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-accent)] text-[var(--sekura-ink-inverse)] hover:bg-[var(--sekura-accent-hover)] transition-colors cursor-pointer"
-          >
-            <FileWarning className="w-4 h-4" />
-            Buat Laporan Manual
-          </button>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="sekura-card p-4">
-          <p className="text-xs font-medium text-[var(--sekura-ink-muted)]">
-            Total Kasus
-          </p>
-          <p className="mt-1 text-2xl font-bold text-[var(--sekura-ink)]">
-            {metrics.total}
-          </p>
-        </div>
-        <div className="sekura-card p-4">
-          <p className="text-xs font-medium text-[var(--sekura-ink-muted)]">
-            Menunggu Keputusan HITL
-          </p>
-          <p className="mt-1 text-2xl font-bold text-[var(--sekura-status-warning-fg)]">
-            {metrics.waitingHitl}
-          </p>
-        </div>
-        <div className="sekura-card p-4">
-          <p className="text-xs font-medium text-[var(--sekura-ink-muted)]">
-            Countdown 72 Jam Aktif
-          </p>
-          <p className="mt-1 text-2xl font-bold text-[var(--sekura-status-danger-fg)]">
-            {metrics.active72h}
-          </p>
-        </div>
-        <div className="sekura-card p-4">
-          <p className="text-xs font-medium text-[var(--sekura-ink-muted)]">
-            Pemberitahuan Terkirim
-          </p>
-          <p className="mt-1 text-2xl font-bold text-[var(--sekura-status-success-fg)]">
-            {metrics.sent}
-          </p>
-        </div>
-      </div>
-
-      <div className="sekura-card p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px]">
-          <Search className="w-4 h-4 text-[var(--sekura-ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari judul kasus, ringkasan, atau ID..."
-            className="w-full pl-9 pr-3 py-2 text-sm rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)] sekura-focus-ring"
-          />
-        </div>
-
-        <select
-          aria-label="Filter status kasus"
-          value={stateFilter}
-          onChange={(e) => setStateFilter(e.target.value)}
-          className="px-3 py-2 text-sm rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)] sekura-focus-ring cursor-pointer"
-        >
-          <option value="all">Semua Status</option>
-          <option value="dugaan">Dugaan</option>
-          <option value="investigasi">Investigasi Agen</option>
-          <option value="menunggu_keputusan">Menunggu HITL 1</option>
-          <option value="insiden">Insiden 3x24 Jam</option>
-          <option value="draf_disusun">Draf Disusun</option>
-          <option value="menunggu_approval">Menunggu HITL 2</option>
-          <option value="disetujui">Disetujui</option>
-          <option value="terkirim">Terkirim</option>
-          <option value="nyaris_bocor">Nyaris Bocor</option>
-          <option value="sah">Sah</option>
-        </select>
-
         <button
-          type="button"
-          onClick={() => {
-            void loadCases();
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] text-[var(--sekura-ink-secondary)] hover:bg-[var(--sekura-surface-muted)] cursor-pointer"
+          className="btn primary"
+          onClick={() => onNavigate("report-intake")}
         >
-          <RefreshCw className="w-4 h-4" />
-          Muat Ulang
+          <Plus />
+          Laporan Baru
         </button>
       </div>
-
-      {error ? (
+      <section className="metrics sekura-card">
+        <div>
+          <FolderOpen />
+          Kasus Aktif
+          <strong>
+            {loading || error ? "—" : cases.filter((c) => !closed(c)).length}
+          </strong>
+        </div>
+        <div>
+          <UserRoundCheck />
+          Menunggu Keputusan HITL
+          <strong>
+            {loading || error ? "—" : cases.filter(waiting).length}
+          </strong>
+        </div>
+        <div>
+          <Users />
+          Subjek Terdampak
+          <strong>
+            {indexing
+              ? "…"
+              : partial || !counts.length
+                ? "—"
+                : counts.reduce((a, b) => a + b, 0)}
+          </strong>
+          <small>
+            {counts.length
+              ? "Total per kasus terhitung, bisa tumpang tindih"
+              : "Belum ada hasil pencocokan"}
+          </small>
+        </div>
+        <div>
+          <ShieldCheck />
+          Status Masking<strong>0 PII ke LLM</strong>
+          <small>Kebijakan output tool</small>
+        </div>
+      </section>
+      <div className="heading">
+        <div className="tabs">
+          {Object.keys(filters).map((f) => (
+            <button
+              key={f}
+              aria-pressed={filter === f}
+              onClick={() => {
+                select(f);
+                jump(0);
+              }}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+        <div className="actions">
+          <label className="finder">
+            <Search size={16} />
+            <input
+              value={query}
+              type="search"
+              aria-label="Cari ID kasus atau hash"
+              placeholder="Cari ID kasus atau hash"
+              onChange={(e) => {
+                search(e.target.value);
+                jump(0);
+              }}
+            />
+          </label>
+          <select
+            className="btn"
+            aria-label="Urutan"
+            value={order}
+            onChange={(e) => {
+              sort(e.target.value);
+              jump(0);
+            }}
+          >
+            {["Terbaru", "Terlama", "Tenggat terdekat"].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <button
+            className="btn icon"
+            aria-label="Muat ulang"
+            data-tip="Muat ulang"
+            disabled={loading}
+            onClick={refresh}
+          >
+            <RefreshCw className={loading ? "animate-spin" : ""} />
+          </button>
+        </div>
+      </div>
+      {partial && (
         <ErrorBanner
-          title="Gagal Memuat Kasus"
-          message={error}
-          onRetry={() => {
-            void loadCases();
-          }}
+          title="Sebagian detail gagal dimuat"
+          message="Pencarian hash belum lengkap dan total subjek tidak tersedia."
+          onRetry={refresh}
         />
-      ) : null}
-
-      {loading ? (
-        <LoadingSkeleton variant="table" rows={5} />
-      ) : filteredCases.length === 0 ? (
+      )}
+      {error ? (
+        <ErrorBanner message={error} onRetry={refresh} />
+      ) : loading || (indexing && q) ? (
+        <LoadingSkeleton />
+      ) : !rows.length ? (
         <EmptyState
-          icon={<ShieldAlert className="w-5 h-5" />}
-          title="Belum ada kasus yang sesuai"
+          title={cases.length ? "Tidak ada hasil" : "Belum ada kasus"}
           description={
-            cases.length === 0
-              ? "Simulasikan ekspor anomali di Gerbang Ekspor atau kirim Laporan Manual untuk memicu kasus baru."
-              : "Coba ubah kata kunci pencarian atau pilih filter status lainnya."
+            cases.length
+              ? "Ubah filter atau kata kunci pencarian."
+              : "Kirim laporan manual atau jalankan simulasi gerbang ekspor."
           }
           action={
-            cases.length === 0 ? (
-              <div className="flex flex-wrap justify-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate("export-gate")}
-                  className="px-3.5 py-2 text-xs font-semibold rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-accent)] text-[var(--sekura-ink-inverse)] cursor-pointer"
-                >
-                  Buka Gerbang Ekspor
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("report-intake")}
-                  className="px-3.5 py-2 text-xs font-semibold rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)] cursor-pointer"
-                >
-                  Kirim Laporan Manual
-                </button>
-              </div>
-            ) : undefined
+            !cases.length && (
+              <button className="btn" onClick={() => onNavigate("export-gate")}>
+                Buka Gerbang Ekspor
+              </button>
+            )
           }
         />
       ) : (
-        <CaseTable cases={filteredCases} onSelectCase={onSelectCase} />
+        <CaseTable
+          cases={rows.slice(page * 10, page * 10 + 10)}
+          onSelectCase={onSelectCase}
+        />
+      )}
+      {rows.length > 10 && (
+        <div className="actions justify-end">
+          <button
+            className="btn"
+            disabled={!page}
+            onClick={() => jump(page - 1)}
+          >
+            Sebelumnya
+          </button>
+          {page + 1} / {Math.ceil(rows.length / 10)}
+          <button
+            className="btn"
+            disabled={(page + 1) * 10 >= rows.length}
+            onClick={() => jump(page + 1)}
+          >
+            Berikutnya
+          </button>
+        </div>
       )}
     </div>
   );

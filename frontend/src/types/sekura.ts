@@ -20,20 +20,12 @@ export type CasePriority = "normal" | "high" | "critical";
 export type ExportRequestStatus = "allowed" | "blocked" | "break_glass";
 
 export type TraceEventType =
-  | "thought"
-  | "tool_call"
-  | "tool_result"
-  | "conclusion"
-  | "error";
+  "thought" | "tool_call" | "tool_result" | "conclusion" | "error";
 
 export type RecipientType = "regulator" | "subject";
 
 export type NoticeDraftStatus =
-  | "draf_disusun"
-  | "menunggu_approval"
-  | "disetujui"
-  | "ditolak"
-  | "terkirim";
+  "draf_disusun" | "menunggu_approval" | "disetujui" | "ditolak" | "terkirim";
 
 export type ApprovalDecision = "approved" | "rejected";
 
@@ -190,21 +182,20 @@ export interface AuditEvent {
 
 export interface CaseDetailResponse {
   case: Case;
-  reports: ManualReport[];
+  manual_reports: ManualReport[];
   evidences: Evidence[];
   match_results: MatchResult[];
   traces: AgentTrace[];
   drafts: NoticeDraft[];
-  approvals: Approval[];
+  audit_events: AuditEvent[];
   export_request?: ExportRequest;
 }
 
 export interface AuditVerifyResponse {
   valid: boolean;
-  checked_count: number;
-  broken_at_id?: string;
-  last_hash?: string;
-  message: string;
+  total_events: number;
+  broken_index: number;
+  reason: string;
 }
 
 export interface ExportGateResponse {
@@ -218,13 +209,11 @@ export interface CreatePermitPayload {
   table_name: string;
   max_rows: number;
   destination: string;
-  valid_until?: string;
-  valid_minutes?: number;
+  valid_hours: number;
 }
 
 export interface RunExportGatePayload {
   permit_id?: string;
-  requested_by?: string;
   table_name: string;
   row_count: number;
   destination: string;
@@ -232,7 +221,6 @@ export interface RunExportGatePayload {
 }
 
 export interface RunBreakGlassPayload {
-  requested_by?: string;
   table_name: string;
   row_count: number;
   destination: string;
@@ -244,7 +232,6 @@ export interface SubmitReportPayload {
   source_type: string;
   discovered_at: string;
   description: string;
-  involved_user_id?: string;
   file?: File | null;
 }
 
@@ -261,5 +248,4 @@ export interface UpdateDraftPayload {
 
 export interface DraftApprovalPayload {
   reason: string;
-  content_hash?: string;
 }

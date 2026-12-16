@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./public.css";
+@import "./workspace.css";
 
 @layer base {
   html,
@@ -7,7 +9,7 @@
     margin: 0;
     padding: 0;
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
     background-color: var(--sekura-canvas);
     color: var(--sekura-ink);
     font-family: var(--sekura-font-sans);

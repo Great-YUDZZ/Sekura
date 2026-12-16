@@ -1,5 +1,11 @@
 import { useState, type FormEvent } from "react";
-import { CheckCircle2, Lock, RotateCcw, ShieldAlert, ShieldCheck } from "lucide-react";
+import {
+  CheckCircle2,
+  Lock,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 import type { Case, Hitl1DecisionPayload, User } from "../../types/sekura";
 import { canActAsApprover, isSodConflict } from "./SodWarningBanner";
 
@@ -19,28 +25,31 @@ const decisionOptions: Array<{
   {
     value: "sah",
     label: "Sah / Bukan Insiden",
-    description: "Aktivitas terverifikasi sah. Kasus ditutup dan data dilepaskan.",
+    description: "Tutup kasus setelah aktivitas diverifikasi sah.",
     toneClass:
       "border-[var(--sekura-status-success-border)] bg-[var(--sekura-status-success-bg)] text-[var(--sekura-status-success-fg)]",
   },
   {
     value: "nyaris_bocor",
     label: "Nyaris Bocor (Near Miss)",
-    description: "Ekspor anomali tertahan sebelum keluar. Blokir permanen dan catat.",
+    description:
+      "Tutup kasus sebagai kejadian yang nyaris menyebabkan kebocoran.",
     toneClass:
       "border-[var(--sekura-status-warning-border)] bg-[var(--sekura-status-warning-bg)] text-[var(--sekura-status-warning-fg)]",
   },
   {
     value: "insiden",
     label: "Tetapkan Insiden 3x24 Jam",
-    description: "Kegagalan pelindungan data terkonfirmasi. Mulai/kunci batas 72 jam & susun draf surat.",
+    description:
+      "Kegagalan pelindungan data terkonfirmasi. Kunci known_at dan mulai tenggat 72 jam.",
     toneClass:
       "border-[var(--sekura-status-danger-border)] bg-[var(--sekura-status-danger-bg)] text-[var(--sekura-status-danger-fg)]",
   },
   {
     value: "investigasi",
-    label: "Selidiki Ulang",
-    description: "Kembalikan kasus ke agen untuk penelusuran bukti tambahan.",
+    label: "Selidiki Lagi",
+    description:
+      "Buka kembali tahap investigasi. Jalankan agen untuk menelusuri bukti tambahan.",
     toneClass:
       "border-[var(--sekura-status-info-border)] bg-[var(--sekura-status-info-bg)] text-[var(--sekura-status-info-fg)]",
   },
@@ -52,10 +61,13 @@ export function Hitl1DecisionPanel({
   isSubmitting = false,
   onSubmitDecision,
 }: Hitl1DecisionPanelProps) {
-  const [selected, setSelected] = useState<Hitl1DecisionPayload["decision"]>("insiden");
+  const [selected, setSelected] =
+    useState<Hitl1DecisionPayload["decision"]>("insiden");
   const [reason, setReason] = useState("");
 
-  const allowedToDecide = canActAsApprover(currentUser, caseItem.involved_user_id);
+  const allowedToDecide =
+    canActAsApprover(currentUser, caseItem.involved_user_id) ||
+    isSodConflict(currentUser, caseItem.involved_user_id);
   const sodBlocked = isSodConflict(currentUser, caseItem.involved_user_id);
   const isWaitingHitl1 = caseItem.state === "menunggu_keputusan";
 
@@ -68,12 +80,11 @@ export function Hitl1DecisionPanel({
       decision: selected,
       reason: reason.trim(),
     });
-    setReason("");
   };
 
   return (
     <section className="sekura-card p-5 space-y-4">
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sekura-ink-muted)]">
             Gerbang Manusia 1 (HITL 1)
@@ -97,12 +108,18 @@ export function Hitl1DecisionPanel({
 
       {!isWaitingHitl1 ? (
         <p className="text-xs text-[var(--sekura-ink-secondary)] leading-relaxed bg-[var(--sekura-surface-muted)] border border-[var(--sekura-border)] rounded-[var(--sekura-radius-sm)] p-3">
-          Panel keputusan HITL 1 aktif saat status kasus berada pada{" "}
-          <code className="font-mono font-semibold">menunggu_keputusan</code>. Jalankan investigasi agen terlebih dahulu atau lanjutkan ke tahap berikutnya.
+          {["dugaan", "investigasi"].includes(caseItem.state)
+            ? "Selesaikan investigasi untuk membuka pilihan keputusan."
+            : caseItem.known_at
+              ? "Insiden telah ditetapkan. Waktu keputusan dan tenggat sudah terkunci."
+              : "Kasus ditutup tanpa penetapan insiden."}
         </p>
       ) : (
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          <div className="grid grid-cols-1 gap-2.5">
+          {!allowedToDecide && (
+            <p>Hanya CTO atau CEO / Legal yang dapat mengambil keputusan.</p>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {decisionOptions.map((opt) => {
               const active = selected === opt.value;
               return (
@@ -124,8 +141,12 @@ export function Hitl1DecisionPanel({
                     className="mt-0.5 cursor-pointer"
                   />
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold leading-snug">{opt.label}</p>
-                    <p className="text-xs opacity-90 mt-0.5">{opt.description}</p>
+                    <p className="text-sm font-semibold leading-snug">
+                      {opt.label}
+                    </p>
+                    <p className="text-xs opacity-90 mt-0.5">
+                      {opt.description}
+                    </p>
                   </div>
                 </label>
               );
@@ -159,7 +180,7 @@ export function Hitl1DecisionPanel({
             {sodBlocked ? (
               <>
                 <Lock className="w-4 h-4" />
-                Diblokir oleh Separation of Duties
+                Uji penolakan server (HTTP 403)
               </>
             ) : selected === "investigasi" ? (
               <>
@@ -169,7 +190,9 @@ export function Hitl1DecisionPanel({
             ) : (
               <>
                 <ShieldCheck className="w-4 h-4" />
-                {isSubmitting ? "Menyimpan Keputusan..." : "Tetapkan Keputusan HITL 1"}
+                {isSubmitting
+                  ? "Menyimpan Keputusan..."
+                  : "Tetapkan Keputusan HITL 1"}
               </>
             )}
           </button>

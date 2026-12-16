@@ -18,8 +18,16 @@ interface Hitl2ApprovalPanelProps {
   hasUnsavedChanges?: boolean;
   pdfUrl: string;
   isProcessing?: boolean;
-  onApprove: (draftId: string, reason: string, contentHash: string) => Promise<void>;
-  onReject: (draftId: string, reason: string, contentHash: string) => Promise<void>;
+  onApprove: (
+    draftId: string,
+    reason: string,
+    contentHash: string,
+  ) => Promise<void>;
+  onReject: (
+    draftId: string,
+    reason: string,
+    contentHash: string,
+  ) => Promise<void>;
   onDispatch: (draftId: string) => Promise<void>;
 }
 
@@ -37,7 +45,10 @@ export function Hitl2ApprovalPanel({
 }: Hitl2ApprovalPanelProps) {
   const [reason, setReason] = useState("");
 
-  const allowedToApprove = canActAsApprover(currentUser, caseItem.involved_user_id);
+  const allowedToApprove = canActAsApprover(
+    currentUser,
+    caseItem.involved_user_id,
+  );
   const sodBlocked = isSodConflict(currentUser, caseItem.involved_user_id);
 
   const matchingApprovals = approvals.filter(
@@ -45,10 +56,15 @@ export function Hitl2ApprovalPanel({
   );
   const latestApproval = matchingApprovals[matchingApprovals.length - 1];
 
-  const isApproved = draft.status === "disetujui" && !hasUnsavedChanges;
+  const isApproved =
+    caseItem.state === "disetujui" &&
+    draft.status === "disetujui" &&
+    latestApproval?.decision === "approved" &&
+    !hasUnsavedChanges;
   const isDispatched = draft.status === "terkirim";
   const canApproveOrReject =
-    allowedToApprove &&
+    ["draf_disusun", "menunggu_approval"].includes(caseItem.state) &&
+    (allowedToApprove || sodBlocked) &&
     !hasUnsavedChanges &&
     !isDispatched &&
     (draft.status === "draf_disusun" ||
@@ -57,18 +73,12 @@ export function Hitl2ApprovalPanel({
 
   const handleApprove = async () => {
     if (!canApproveOrReject) return;
-    await onApprove(
-      draft.id,
-      reason.trim() || "Draf diverifikasi sesuai bukti dan ketentuan Pasal 46 UU PDP.",
-      draft.content_hash,
-    );
-    setReason("");
+    await onApprove(draft.id, reason.trim(), draft.content_hash);
   };
 
   const handleReject = async () => {
     if (!canApproveOrReject || !reason.trim()) return;
     await onReject(draft.id, reason.trim(), draft.content_hash);
-    setReason("");
   };
 
   return (
@@ -93,9 +103,15 @@ export function Hitl2ApprovalPanel({
         </a>
       </div>
 
+      <p className="muted text-xs">
+        Persetujuan terikat pada content_hash versi ini. CTO atau Approver
+        Cadangan (CEO / Legal) yang tidak terlibat dapat meninjau dan mengirim
+        surat.
+      </p>
       {hasUnsavedChanges ? (
         <div className="rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-status-warning-border)] bg-[var(--sekura-status-warning-bg)] p-3 text-xs text-[var(--sekura-status-warning-fg)]">
-          Simpan perubahan draf terlebih dahulu sebelum melakukan persetujuan. Persetujuan terikat langsung pada SHA-256 hash draf terbaru.
+          Simpan perubahan draf terlebih dahulu sebelum melakukan persetujuan.
+          Persetujuan terikat langsung pada SHA-256 hash draf terbaru.
         </div>
       ) : null}
 
@@ -112,7 +128,7 @@ export function Hitl2ApprovalPanel({
               ? "Disetujui oleh Approver"
               : "Ditolak untuk Revisi"}
           </p>
-          <p className="mt-0.5">Catatan: {latestApproval.reason}</p>
+          <p className="mt-0.5">Catatan: {latestApproval.reason || "—"}</p>
           <p className="mt-1 font-mono text-[11px] opacity-85">
             Hash Terikat: {latestApproval.content_hash.slice(0, 16)}...
           </p>
@@ -131,7 +147,9 @@ export function Hitl2ApprovalPanel({
             <textarea
               id={`hitl2-reason-${draft.id}`}
               rows={2}
-              disabled={!allowedToApprove || isProcessing || isApproved}
+              disabled={
+                (!allowedToApprove && !sodBlocked) || isProcessing || isApproved
+              }
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Isi catatan verifikasi (wajib diisi jika menolak draf)..."
@@ -151,7 +169,7 @@ export function Hitl2ApprovalPanel({
               {sodBlocked ? (
                 <>
                   <Lock className="w-4 h-4" />
-                  Diblokir (SoD)
+                  Uji penolakan server (HTTP 403)
                 </>
               ) : (
                 <>
@@ -178,7 +196,8 @@ export function Hitl2ApprovalPanel({
 
       <div className="pt-3 border-t border-[var(--sekura-border)] flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-[var(--sekura-ink-muted)] flex-1 min-w-[200px]">
-          Dispatcher adalah modul kode deterministik di luar agen LLM dan memverifikasi hash draf sebelum mengirim.
+          Dispatcher adalah modul kode deterministik di luar agen LLM dan
+          memverifikasi hash draf sebelum mengirim.
         </p>
 
         {isDispatched ? (
@@ -196,7 +215,7 @@ export function Hitl2ApprovalPanel({
             className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-accent)] text-[var(--sekura-ink-inverse)] hover:bg-[var(--sekura-accent-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            {isProcessing ? "Mengirim..." : "Kirim Pemberitahuan"}
+            {isProcessing ? "Memproses…" : "Kirim ke Inbox Simulasi"}
           </button>
         )}
       </div>

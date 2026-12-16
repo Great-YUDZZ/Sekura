@@ -1,596 +1,479 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle,
-  ArrowRight,
-  CheckCircle2,
-  KeyRound,
-  Plus,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
+  KeyRound,
+  ArrowRight,
+  Plus,
 } from "lucide-react";
-import { ApiError, api } from "../lib/api";
-import type { ExportGateResponse, ExportPermit, User } from "../types/sekura";
-import { useToast } from "../components/boundary/ToastProvider";
+import { api, ApiError } from "../lib/api";
+import type { ExportPermit, ExportGateResponse, User } from "../types/sekura";
+import { Confirm } from "../components/layout/UI";
 import { LoadingSkeleton } from "../components/boundary/LoadingSkeleton";
-import { EmptyState } from "../components/boundary/EmptyState";
 import { ErrorBanner } from "../components/boundary/ErrorBoundary";
+import { useToast } from "../components/boundary/ToastProvider";
 
-interface ExportGatePageProps {
-  currentUser: User;
-  onOpenCase: (caseId: string) => void;
+const presets = [
+  "Backup Valid",
+  "Tujuan IP Asing",
+  "Melebihi Batas Baris",
+  "Replay Izin Terpakai",
+];
+const available = (p: ExportPermit) =>
+  !p.used_at && Date.parse(p.valid_until) > Date.now();
+function preset(p: ExportPermit, index: number) {
+  return {
+    permit_id: p.id,
+    table_name: p.table_name,
+    row_count: index === 2 ? p.max_rows + 1 : Math.min(50, p.max_rows),
+    destination:
+      index === 1
+        ? p.destination === "203.0.113.25"
+          ? "192.0.2.20"
+          : "203.0.113.25"
+        : p.destination,
+    source_ip: "10.12.0.15",
+  };
 }
-
+const defaults = {
+  table_name: "target_sim.customers",
+  destination: "analytics-bucket-internal",
+};
+const failure = (e: unknown) =>
+  e instanceof ApiError ? e.message : "Gagal menghubungi server. Coba lagi.";
 export function ExportGatePage({
   currentUser,
   onOpenCase,
-}: ExportGatePageProps) {
+}: {
+  currentUser: User;
+  onOpenCase: (id: string) => void;
+}) {
   const { pushToast } = useToast();
   const [permits, setPermits] = useState<ExportPermit[]>([]);
-  const [loadingPermits, setLoadingPermits] = useState(true);
-  const [permitsError, setPermitsError] = useState<string | null>(null);
-
-  // Simulator ekspor state
-  const [permitId, setPermitId] = useState("");
-  const [tableName, setTableName] = useState("sim_customers");
-  const [rowCount, setRowCount] = useState("500");
-  const [destination, setDestination] = useState("s3://internal-backup-id/nightly");
-  const [sourceIp, setSourceIp] = useState("10.12.0.15");
-  const [isBreakGlassMode, setIsBreakGlassMode] = useState(false);
-  const [breakGlassReason, setBreakGlassReason] = useState("");
-  const [runningGate, setRunningGate] = useState(false);
-  const [gateResult, setGateResult] = useState<ExportGateResponse | null>(null);
-
-  // Form buat izin baru
-  const [newTable, setNewTable] = useState("sim_customers");
-  const [newMaxRows, setNewMaxRows] = useState("1000");
-  const [newDest, setNewDest] = useState("s3://internal-backup-id/nightly");
-  const [newMinutes, setNewMinutes] = useState("60");
-  const [creatingPermit, setCreatingPermit] = useState(false);
-
-  const loadPermits = useCallback(async () => {
-    setLoadingPermits(true);
-    setPermitsError(null);
-    try {
-      const res = await api.listPermits();
-      const items = res.permits ?? [];
-      setPermits(items);
-      const firstActive = items.find(
-        (p) => !p.used_at && new Date(p.valid_until).getTime() > Date.now(),
-      );
-      if (firstActive && !permitId) {
-        setPermitId(firstActive.id);
-      }
-    } catch (err) {
-      setPermitsError(
-        err instanceof ApiError ? err.message : "Gagal memuat daftar izin ekspor.",
-      );
-    } finally {
-      setLoadingPermits(false);
-    }
-  }, [permitId]);
-
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState("");
+  const [error, setError] = useState("");
+  const [issueError, setIssueError] = useState("");
+  const [form, setForm] = useState({
+    ...defaults,
+    source_ip: "10.12.0.15",
+    permit_id: "",
+    row_count: 50,
+  });
+  const [chosen, select] = useState<number | null>(null);
+  const [result, setResult] = useState<ExportGateResponse>();
+  const [reason, explain] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState("");
   useEffect(() => {
-    void loadPermits();
-  }, [loadPermits]);
-
-  const activePermit = permits.find(
-    (p) => !p.used_at && new Date(p.valid_until).getTime() > Date.now(),
-  );
-
-  const applyValidBackupPreset = () => {
-    setIsBreakGlassMode(false);
-    if (activePermit) {
-      setPermitId(activePermit.id);
-      setTableName(activePermit.table_name);
-      setRowCount(String(Math.min(activePermit.max_rows, 250)));
-      setDestination(activePermit.destination);
-    } else {
-      setPermitId("");
-      setTableName("sim_customers");
-      setRowCount("250");
-      setDestination("s3://internal-backup-id/nightly");
-    }
-    setSourceIp("10.12.0.15");
-    setBreakGlassReason("");
-  };
-
-  const applyAnomalousPreset = () => {
-    setIsBreakGlassMode(false);
-    setPermitId(activePermit?.id ?? "");
-    setTableName("sim_customers");
-    setRowCount("4500");
-    setDestination("https://external-drop.untrusted-host.example/upload");
-    setSourceIp("185.220.101.44");
-    setBreakGlassReason("");
-  };
-
-  const applyBreakGlassPreset = () => {
-    setIsBreakGlassMode(true);
-    setPermitId("");
-    setTableName("sim_customers");
-    setRowCount("1800");
-    setDestination("s3://dr-recovery-vault/emergency-snapshot");
-    setSourceIp("10.12.4.99");
-    setBreakGlassReason(
-      "Pemulihan darurat layanan produksi akibat kegagalan node utama database.",
+    const next = Math.min(
+      ...permits.filter(available).map((p) => Date.parse(p.valid_until)),
     );
-  };
-
-  const handleRunGate = async (e: FormEvent) => {
-    e.preventDefault();
-    setRunningGate(true);
-    setGateResult(null);
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(
+      () => setPermits((list) => list.slice()),
+      Math.min(2147483647, Math.max(1, next - Date.now() + 1)),
+    );
+    return () => clearTimeout(timer);
+  }, [permits]);
+  const load = useCallback(async (initial = false) => {
+    setLoading(true);
+    setListError("");
     try {
-      const parsedRows = Number.parseInt(rowCount, 10) || 0;
-      const res = isBreakGlassMode
-        ? await api.runBreakGlass({
-            requested_by: currentUser.id,
-            table_name: tableName.trim(),
-            row_count: parsedRows,
-            destination: destination.trim(),
-            source_ip: sourceIp.trim(),
-            reason: breakGlassReason.trim(),
-          })
-        : await api.runExportGate({
-            permit_id: permitId.trim() || undefined,
-            requested_by: currentUser.id,
-            table_name: tableName.trim(),
-            row_count: parsedRows,
-            destination: destination.trim(),
-            source_ip: sourceIp.trim(),
-          });
-
-      setGateResult(res);
-      pushToast({
-        tone: res.allowed ? (res.case ? "warning" : "success") : "error",
-        title: res.allowed
-          ? res.case
-            ? "Break-Glass Lolos dengan Kasus Audit"
-            : "Ekspor Sah Diizinkan"
-          : "Ekspor Diblokir & Kasus Dibuat",
-        description: res.reason,
-      });
-      await loadPermits();
-    } catch (err) {
-      pushToast({
-        tone: "error",
-        title: "Simulasi Gerbang Ekspor Gagal",
-        description:
-          err instanceof ApiError ? err.message : "Terjadi kesalahan server.",
-      });
+      const list = (await api.listPermits()).permits ?? [];
+      setPermits(list);
+      const p = list.find(available);
+      if (initial && p) {
+        setForm(preset(p, 0));
+        select(0);
+      }
+    } catch (e) {
+      setListError(failure(e));
     } finally {
-      setRunningGate(false);
+      setLoading(false);
     }
-  };
-
-  const handleCreatePermit = async (e: FormEvent) => {
-    e.preventDefault();
-    setCreatingPermit(true);
+  }, []);
+  useEffect(() => {
+    void load(true);
+  }, [load]);
+  const active =
+    permits.find((p) => p.id === form.permit_id && available(p)) ??
+    permits.find(available);
+  const used = permits.find((p) => p.used_at);
+  function apply(p: ExportPermit, index: number) {
+    setResult(undefined);
+    setError("");
+    select(index);
+    setForm(preset(p, index));
+  }
+  async function run(emergency: boolean) {
+    setBusy(emergency ? "break" : "check");
+    setError("");
+    setResult(undefined);
+    const { permit_id, ...parameters } = form;
     try {
-      const minutes = Math.max(5, Number.parseInt(newMinutes, 10) || 60);
-      const validUntil = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+      const response = emergency
+        ? await api.runBreakGlass({ ...parameters, reason: reason.trim() })
+        : await api.runExportGate({ ...parameters, permit_id });
+      setResult(response);
+      if (emergency)
+        pushToast({
+          tone: "warning",
+          title: "Break-Glass dijalankan",
+          description: "Kasus kritis dibuat. Buka hasil pada simulator.",
+        });
+      if (emergency) explain("");
+      if (response.allowed && !emergency) {
+        select(null);
+        setForm({ ...form, permit_id: "" });
+      }
+      await load();
+    } catch (e) {
+      setError(failure(e));
+    } finally {
+      setBusy("");
+    }
+  }
+  async function issue(data: FormData) {
+    setBusy("permit");
+    setIssueError("");
+    try {
       const res = await api.createPermit({
-        table_name: newTable.trim(),
-        max_rows: Number.parseInt(newMaxRows, 10) || 1000,
-        destination: newDest.trim(),
-        valid_until: validUntil,
-        valid_minutes: minutes,
+        table_name: String(data.get("table")).trim(),
+        destination: String(data.get("dest")).trim(),
+        max_rows: Number(data.get("rows")),
+        valid_hours: Number(data.get("hours")),
       });
-      setPermitId(res.permit.id);
+      await load();
+      apply(res.permit, 0);
       pushToast({
         tone: "success",
-        title: "Izin Ekspor Sekali Pakai Diterbitkan",
-        description: `ID: ${res.permit.id.slice(0, 8)} untuk tabel ${res.permit.table_name}.`,
+        title: "Izin diterbitkan dan dipilih di simulator",
       });
-      await loadPermits();
-    } catch (err) {
-      pushToast({
-        tone: "error",
-        title: "Gagal Menerbitkan Izin",
-        description:
-          err instanceof ApiError ? err.message : "Terjadi kesalahan server.",
-      });
+    } catch (e) {
+      setIssueError(failure(e));
     } finally {
-      setCreatingPermit(false);
+      setBusy("");
     }
-  };
-
+  }
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-[var(--sekura-ink)]">
-          Gerbang Ekspor Deterministik & Break-Glass
-        </h1>
-        <p className="text-sm text-[var(--sekura-ink-muted)] mt-1">
-          Validasi permintaan ekspor terhadap izin sekali pakai. Permintaan anomali ditahan dan langsung memicu kasus investigasi.
-        </p>
+    <div className="stack">
+      <div className="heading">
+        <div>
+          <h1>Gerbang Ekspor</h1>
+          <p>
+            Uji permintaan ekspor terhadap izin sekali pakai. Penolakan akan
+            membuka kasus.
+          </p>
+        </div>
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-7 sekura-card p-5 space-y-5">
-          <div>
-            <h2 className="text-base font-semibold text-[var(--sekura-ink)]">
-              Simulasi Permintaan Ekspor
-            </h2>
-            <p className="text-xs text-[var(--sekura-ink-muted)] mt-0.5">
-              Pilih preset skenario demo atau ubah parameter secara manual.
+      <div className="investigation gate">
+        <section className="sekura-card p-6 space-y-5">
+          <h2 className="text-lg font-semibold">Simulator gerbang ekspor</h2>
+          <div className="actions">
+            {presets.map((label, i) => {
+              const p = i === 3 ? used : active;
+              return (
+                <button
+                  key={label}
+                  aria-pressed={chosen === i}
+                  className="btn"
+                  disabled={!p || !!busy || loading}
+                  onClick={() => p && apply(p, i)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {!active && !loading && (
+            <p className="muted">
+              Perlu izin tersedia untuk tiga preset pertama. CTO atau CEO /
+              Legal dapat menerbitkannya.
             </p>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={applyValidBackupPreset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-status-success-border)] bg-[var(--sekura-status-success-bg)] text-[var(--sekura-status-success-fg)] hover:opacity-90 cursor-pointer"
+          )}
+          {!used && !loading && (
+            <p className="muted">
+              Gunakan satu izin dahulu untuk menguji replay.
+            </p>
+          )}
+          {chosen === 1 && (
+            <p className="muted">
+              Alamat IP simulasi berbeda dari tujuan yang diizinkan. Server
+              membandingkan tujuan tanpa memeriksa geolokasi.
+            </p>
+          )}
+          <form
+            id="gate"
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(false);
+            }}
+          >
+            <fieldset
+              disabled={!!busy || loading}
+              className="grid sm:grid-cols-2 gap-4 min-w-0"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Skenario 1: Backup Sah
-            </button>
-            <button
-              type="button"
-              onClick={applyAnomalousPreset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-status-danger-border)] bg-[var(--sekura-status-danger-bg)] text-[var(--sekura-status-danger-fg)] hover:opacity-90 cursor-pointer"
-            >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              Skenario 2: Ekspor Anomali
-            </button>
-            <button
-              type="button"
-              onClick={applyBreakGlassPreset}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-status-warning-border)] bg-[var(--sekura-status-warning-bg)] text-[var(--sekura-status-warning-fg)] hover:opacity-90 cursor-pointer"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" />
-              Skenario 3: Break-Glass Darurat
-            </button>
-          </div>
-
-          <form onSubmit={(e) => void handleRunGate(e)} className="space-y-4">
-            <label className="flex items-center gap-2 text-xs font-semibold text-[var(--sekura-ink-secondary)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isBreakGlassMode}
-                onChange={(e) => setIsBreakGlassMode(e.target.checked)}
-                className="cursor-pointer"
-              />
-              Mode Darurat Break-Glass (Melewati izin sementara dengan pencatatan kasus wajib audit)
-            </label>
-
-            {!isBreakGlassMode ? (
-              <div>
+              {(
+                [
+                  ["permit_id", "ID izin (opsional)"],
+                  ["table_name", "Tabel"],
+                  ["destination", "Tujuan ekspor"],
+                  ["row_count", "Jumlah baris"],
+                  ["source_ip", "IP sumber"],
+                ] as const
+              ).map(([k, label]) => (
                 <label
-                  htmlFor="gate-permit-id"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
+                  key={k}
+                  className={
+                    "field " + (k === "permit_id" ? "sm:col-span-2" : "")
+                  }
                 >
-                  ID Izin Ekspor (Opsional untuk menguji tanpa izin)
+                  {label}
+                  <input
+                    value={form[k] || ""}
+                    required={k !== "permit_id"}
+                    min={1}
+                    type={k === "row_count" ? "number" : "text"}
+                    onChange={(e) => {
+                      select(null);
+                      setResult(undefined);
+                      setForm({
+                        ...form,
+                        [k]:
+                          k === "row_count"
+                            ? Number(e.target.value)
+                            : e.target.value,
+                      });
+                    }}
+                  />
                 </label>
-                <input
-                  id="gate-permit-id"
-                  type="text"
-                  value={permitId}
-                  onChange={(e) => setPermitId(e.target.value)}
-                  placeholder="UUID izin aktif..."
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-            ) : null}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="gate-table"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                >
-                  Nama Tabel Target
-                </label>
-                <input
-                  id="gate-table"
-                  type="text"
-                  required
-                  value={tableName}
-                  onChange={(e) => setTableName(e.target.value)}
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="gate-rows"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                >
-                  Jumlah Baris Diekspor
-                </label>
-                <input
-                  id="gate-rows"
-                  type="number"
-                  min={1}
-                  required
-                  value={rowCount}
-                  onChange={(e) => setRowCount(e.target.value)}
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="gate-dest"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                >
-                  Tujuan Ekspor
-                </label>
-                <input
-                  id="gate-dest"
-                  type="text"
-                  required
-                  value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="gate-ip"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                >
-                  IP Sumber
-                </label>
-                <input
-                  id="gate-ip"
-                  type="text"
-                  required
-                  value={sourceIp}
-                  onChange={(e) => setSourceIp(e.target.value)}
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-            </div>
-
-            {isBreakGlassMode ? (
-              <div>
-                <label
-                  htmlFor="gate-bg-reason"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                >
-                  Justifikasi Darurat Break-Glass (Wajib)
-                </label>
-                <textarea
-                  id="gate-bg-reason"
-                  rows={2}
-                  required
-                  value={breakGlassReason}
-                  onChange={(e) => setBreakGlassReason(e.target.value)}
-                  placeholder="Jelaskan kondisi darurat yang memerlukan akses break-glass..."
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-            ) : null}
-
-            <button
-              type="submit"
-              disabled={runningGate}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-accent)] text-[var(--sekura-ink-inverse)] hover:bg-[var(--sekura-accent-hover)] disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4" />
-              {runningGate
-                ? "Memproses Validasi Gerbang..."
-                : isBreakGlassMode
-                  ? "Eksekusi Break-Glass Darurat"
-                  : "Jalankan Pengecekan Gerbang Ekspor"}
+              ))}
+            </fieldset>
+            <button disabled={!!busy || loading} className="btn primary">
+              {busy === "check" ? "Memeriksa…" : "Periksa Ekspor"}
+              <ArrowRight />
             </button>
           </form>
-
-          {gateResult ? (
+          {error && (
+            <p className="error" role="alert">
+              {error}
+            </p>
+          )}
+          {result && (
             <div
-              className={`rounded-[var(--sekura-radius-md)] border p-4 space-y-2 ${
-                gateResult.allowed && !gateResult.case
-                  ? "border-[var(--sekura-status-success-border)] bg-[var(--sekura-status-success-bg)] text-[var(--sekura-status-success-fg)]"
-                  : gateResult.request.status === "break_glass"
-                    ? "border-[var(--sekura-status-warning-border)] bg-[var(--sekura-status-warning-bg)] text-[var(--sekura-status-warning-fg)]"
-                    : "border-[var(--sekura-status-danger-border)] bg-[var(--sekura-status-danger-bg)] text-[var(--sekura-status-danger-fg)]"
-              }`}
+              role="status"
+              className={"feedback " + (!result.allowed ? "danger" : "")}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-bold">
-                  Status: {gateResult.request.status.toUpperCase()}
-                </p>
-                <span className="text-xs font-mono">
-                  Request #{gateResult.request.id.slice(0, 8)}
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed">{gateResult.reason}</p>
-              {gateResult.case ? (
-                <div className="pt-2">
+              <strong>
+                {result.allowed ? "Diizinkan" : "Ditolak"} ·{" "}
+                {result.request.status}
+              </strong>
+              <p>{result.reason}</p>
+              <code>
+                {result.request.table_name} · {result.request.row_count} baris →{" "}
+                {result.request.destination}
+              </code>
+              {result.case && (
+                <div>
                   <button
-                    type="button"
-                    onClick={() => onOpenCase(gateResult.case!.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)] border border-[var(--sekura-border-strong)] hover:bg-[var(--sekura-surface-muted)] cursor-pointer"
+                    className="btn mt-2"
+                    onClick={() => onOpenCase(result.case!.id)}
                   >
-                    Buka Kasus Investigasi ({gateResult.case.id.slice(0, 8)})
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    Buka kasus {result.case.id.slice(0, 8)} <ArrowRight />
                   </button>
                 </div>
-              ) : null}
+              )}
             </div>
-          ) : null}
+          )}
         </section>
-
-        <div className="lg:col-span-5 space-y-6">
+        <div className="space-y-5">
           <section className="sekura-card p-5 space-y-4">
-            <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-[var(--sekura-accent)]" />
-              <h2 className="text-base font-semibold text-[var(--sekura-ink)]">
-                Terbitkan Izin Ekspor Sekali Pakai
-              </h2>
-            </div>
-
-            <form
-              onSubmit={(e) => void handleCreatePermit(e)}
-              className="space-y-3"
-            >
-              <div>
-                <label
-                  htmlFor="permit-table"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                >
-                  Tabel Diizinkan
-                </label>
-                <input
-                  id="permit-table"
-                  type="text"
-                  required
-                  value={newTable}
-                  onChange={(e) => setNewTable(e.target.value)}
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="permit-max-rows"
-                    className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                  >
-                    Batas Baris
-                  </label>
-                  <input
-                    id="permit-max-rows"
-                    type="number"
-                    min={1}
-                    required
-                    value={newMaxRows}
-                    onChange={(e) => setNewMaxRows(e.target.value)}
-                    className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="permit-minutes"
-                    className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                  >
-                    Masa Berlaku (Menit)
-                  </label>
-                  <input
-                    id="permit-minutes"
-                    type="number"
-                    min={5}
-                    required
-                    value={newMinutes}
-                    onChange={(e) => setNewMinutes(e.target.value)}
-                    className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="permit-dest"
-                  className="block text-xs font-semibold text-[var(--sekura-ink-secondary)] mb-1"
-                >
-                  Tujuan Resmi
-                </label>
-                <input
-                  id="permit-dest"
-                  type="text"
-                  required
-                  value={newDest}
-                  onChange={(e) => setNewDest(e.target.value)}
-                  className="w-full rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] px-3 py-2 text-sm font-mono text-[var(--sekura-ink)] sekura-focus-ring"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={creatingPermit}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-ink)] text-[var(--sekura-ink-inverse)] hover:opacity-90 disabled:opacity-60 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                {creatingPermit ? "Menerbitkan..." : "Buat Izin Baru"}
-              </button>
-            </form>
-          </section>
-
-          <section className="sekura-card p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-[var(--sekura-ink)]">
-                Daftar Izin Ekspor
-              </h2>
-              <button
-                type="button"
-                onClick={() => {
-                  void loadPermits();
-                }}
-                aria-label="Muat ulang daftar izin"
-                className="p-1.5 rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border)] text-[var(--sekura-ink-secondary)] hover:bg-[var(--sekura-surface-muted)] cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {permitsError ? (
-              <ErrorBanner message={permitsError} />
-            ) : loadingPermits ? (
-              <LoadingSkeleton variant="cards" rows={2} />
-            ) : permits.length === 0 ? (
-              <EmptyState
-                title="Belum ada izin ekspor"
-                description="Terbitkan izin baru agar ekspor backup rutin dapat lolos validasi gerbang."
-              />
+            <h2 className="actions font-semibold text-base">
+              <KeyRound size={17} />
+              Terbitkan izin sekali pakai
+            </h2>
+            {currentUser.role === "engineer" ? (
+              <p className="muted">
+                Hanya CTO atau CEO / Legal yang dapat menerbitkan izin.
+              </p>
             ) : (
-              <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
-                {permits.map((p) => {
-                  const isUsed = Boolean(p.used_at);
-                  const isExpired =
-                    new Date(p.valid_until).getTime() <= Date.now();
-                  const usable = !isUsed && !isExpired;
-                  return (
-                    <div
-                      key={p.id}
-                      onClick={() => {
-                        if (usable) {
-                          setPermitId(p.id);
-                          setTableName(p.table_name);
-                          setDestination(p.destination);
-                          setIsBreakGlassMode(false);
-                        }
-                      }}
-                      className={`p-3 rounded-[var(--sekura-radius-sm)] border text-xs space-y-1 transition-colors ${
-                        usable
-                          ? "border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] hover:bg-[var(--sekura-accent-soft)] cursor-pointer"
-                          : "border-[var(--sekura-border)] bg-[var(--sekura-surface-muted)] opacity-75"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold text-[var(--sekura-ink)]">
-                          {p.id.slice(0, 8)} - {p.table_name}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                            usable
-                              ? "bg-[var(--sekura-status-success-bg)] text-[var(--sekura-status-success-fg)] border-[var(--sekura-status-success-border)]"
-                              : "bg-[var(--sekura-status-neutral-bg)] text-[var(--sekura-status-neutral-fg)] border-[var(--sekura-border)]"
-                          }`}
-                        >
-                          {isUsed
-                            ? "Sudah Dipakai"
-                            : isExpired
-                              ? "Kedaluwarsa"
-                              : "Aktif"}
-                        </span>
-                      </div>
-                      <p className="text-[var(--sekura-ink-secondary)] font-mono truncate">
-                        Tujuan: {p.destination} (maks {p.max_rows} baris)
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
+              <form
+                className="grid grid-cols-2 gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void issue(new FormData(e.currentTarget));
+                }}
+              >
+                <label className="field col-span-2">
+                  Tabel
+                  <input
+                    name="table"
+                    required
+                    defaultValue={defaults.table_name}
+                  />
+                </label>
+                <label className="field col-span-2">
+                  Tujuan resmi
+                  <input
+                    name="dest"
+                    required
+                    defaultValue={defaults.destination}
+                  />
+                </label>
+                <label className="field">
+                  Batas baris
+                  <input
+                    name="rows"
+                    required
+                    min="1"
+                    type="number"
+                    defaultValue="100"
+                  />
+                </label>
+                <label className="field">
+                  Masa berlaku (jam)
+                  <input
+                    name="hours"
+                    required
+                    type="number"
+                    min="1"
+                    defaultValue="24"
+                  />
+                </label>
+                {issueError && (
+                  <p className="error col-span-2" role="alert">
+                    {issueError}
+                  </p>
+                )}
+                <button className="btn col-span-2" disabled={!!busy || loading}>
+                  <Plus />
+                  {busy === "permit" ? "Menerbitkan…" : "Terbitkan Izin"}
+                </button>
+              </form>
+            )}
+          </section>
+          <section className="feedback danger space-y-3">
+            <h2 className="actions font-semibold text-base">
+              <ShieldAlert size={18} />
+              Break-Glass Darurat
+            </h2>
+            <p>
+              Hanya untuk keadaan darurat. Server memakai parameter simulator
+              tanpa izin, mencatat tindakan dan membuat kasus kritis.
+            </p>
+            <label className="field">
+              Alasan darurat (minimal 20 karakter)
+              <textarea
+                rows={2}
+                value={reason}
+                onChange={(e) => explain(e.target.value)}
+              />
+            </label>
+            <p className="text-xs">
+              {Array.from(reason.trim()).length} karakter
+            </p>
+            <button
+              className="btn"
+              disabled={
+                !!busy || loading || Array.from(reason.trim()).length < 20
+              }
+              onClick={() => {
+                if (
+                  (
+                    document.getElementById("gate") as HTMLFormElement
+                  ).reportValidity()
+                )
+                  setConfirm(true);
+              }}
+            >
+              {busy === "break" ? "Memproses…" : "Jalankan Break-Glass"}
+            </button>
+            {confirm && (
+              <Confirm
+                title="Jalankan Break-Glass?"
+                close={() => setConfirm(false)}
+                accept={() => void run(true)}
+              >
+                Ekspor darurat {form.row_count} baris dari {form.table_name} ke{" "}
+                {form.destination} akan membuat kasus kritis. Alasan akan
+                diaudit.
+              </Confirm>
             )}
           </section>
         </div>
       </div>
+      <section className="sekura-card overflow-hidden">
+        <div className="heading p-5">
+          <h2 className="text-base font-semibold">Izin ekspor sekali pakai</h2>
+          <button
+            disabled={loading || !!busy}
+            aria-label="Muat ulang izin"
+            className="btn icon"
+            onClick={() => void load()}
+          >
+            <RefreshCw />
+          </button>
+        </div>
+        {loading ? (
+          <LoadingSkeleton />
+        ) : listError ? (
+          <ErrorBanner message={listError} onRetry={() => load()} />
+        ) : !permits.length ? (
+          <p className="p-5">Belum ada izin.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>ID izin</th>
+                  <th>Tabel</th>
+                  <th>Tujuan</th>
+                  <th>Batas baris</th>
+                  <th>Berlaku hingga</th>
+                  <th>Status</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {permits.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <code title={p.id}>{p.id.slice(0, 14)}</code>
+                    </td>
+                    <td>{p.table_name}</td>
+                    <td>{p.destination}</td>
+                    <td>{p.max_rows}</td>
+                    <td>{new Date(p.valid_until).toLocaleString("id-ID")}</td>
+                    <td>
+                      <span className={"tag " + (available(p) ? "ok" : "")}>
+                        {p.used_at
+                          ? "Terpakai"
+                          : available(p)
+                            ? "Tersedia"
+                            : "Kedaluwarsa"}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        className="btn"
+                        disabled={!available(p) || !!busy}
+                        onClick={() => {
+                          apply(p, 0);
+                          window.scrollTo(0, 0);
+                        }}
+                      >
+                        Pilih
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

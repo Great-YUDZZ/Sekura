@@ -44,7 +44,7 @@ export function Countdown72hBadge({
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border bg-[var(--sekura-status-success-bg)] text-[var(--sekura-status-success-fg)] border-[var(--sekura-status-success-border)] whitespace-nowrap">
         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-        Terkirim (Selesai)
+        Selesai
       </span>
     );
   }
@@ -53,7 +53,7 @@ export function Countdown72hBadge({
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-[var(--sekura-status-neutral-bg)] text-[var(--sekura-status-neutral-fg)] border-[var(--sekura-status-neutral-border)] whitespace-nowrap">
         <Clock className="w-3.5 h-3.5 shrink-0" />
-        Bukan Insiden 72 Jam
+        Selesai
       </span>
     );
   }
@@ -62,7 +62,7 @@ export function Countdown72hBadge({
     return (
       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-[var(--sekura-status-neutral-bg)] text-[var(--sekura-ink-muted)] border-[var(--sekura-border)] whitespace-nowrap">
         <Clock className="w-3.5 h-3.5 shrink-0" />
-        72 Jam: Menunggu Kepastian
+        Belum dimulai
       </span>
     );
   }

@@ -25,7 +25,12 @@ export class ApiError extends Error {
   code?: string;
   details?: unknown;
 
-  constructor(message: string, status: number, code?: string, details?: unknown) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    details?: unknown,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
@@ -36,7 +41,8 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  const isFormData = typeof FormData !== "undefined" && init.body instanceof FormData;
+  const isFormData =
+    typeof FormData !== "undefined" && init.body instanceof FormData;
 
   if (!isFormData && init.body !== undefined && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -68,7 +74,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       const record = parsedBody as Record<string, unknown>;
       if (typeof record.error === "string" && record.error.trim().length > 0) {
         message = record.error;
-      } else if (typeof record.message === "string" && record.message.trim().length > 0) {
+      } else if (
+        typeof record.message === "string" &&
+        record.message.trim().length > 0
+      ) {
         message = record.message;
       }
       if (typeof record.code === "string") {
@@ -78,13 +87,31 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       message = parsedBody;
     }
 
+    if (response.status === 401 && !path.startsWith("/api/auth/"))
+      window.dispatchEvent(new Event("sessionExpired"));
+    if (response.status === 403)
+      message = "HTTP 403 · Server menolak tindakan ini. " + message;
+    if (response.status === 404) message = "Data tidak ditemukan. " + message;
+    if (response.status === 422) message = "Periksa kembali isian. " + message;
+    if (response.status >= 500)
+      message =
+        "Server tidak dapat memproses permintaan. Coba lagi (" +
+        response.status +
+        ").";
     throw new ApiError(message, response.status, code, parsedBody);
   }
 
+  if (!parsedBody || !isJson)
+    throw new ApiError(
+      "Respons API tidak valid. Periksa koneksi backend.",
+      502,
+    );
   return parsedBody as T;
 }
 
 export const api = {
+  health: () =>
+    request<{ storage_mode: string; llm_provider: string }>("/api/health"),
   // Autentikasi
   login(email: string, password: string): Promise<{ user: User }> {
     return request<{ user: User }>("/api/auth/login", {
@@ -115,7 +142,9 @@ export const api = {
     return request<{ permits: ExportPermit[] }>("/api/permits");
   },
 
-  createPermit(payload: CreatePermitPayload): Promise<{ permit: ExportPermit }> {
+  createPermit(
+    payload: CreatePermitPayload,
+  ): Promise<{ permit: ExportPermit }> {
     return request<{ permit: ExportPermit }>("/api/permits", {
       method: "POST",
       body: JSON.stringify(payload),
@@ -140,27 +169,26 @@ export const api = {
   submitReport(payload: SubmitReportPayload): Promise<{
     case: Case;
     report: ManualReport;
-    merged: boolean;
+    deduplicated: boolean;
   }> {
     if (payload.file) {
       const formData = new FormData();
       formData.append("source_type", payload.source_type);
       formData.append("discovered_at", payload.discovered_at);
       formData.append("description", payload.description);
-      if (payload.involved_user_id) {
-        formData.append("involved_user_id", payload.involved_user_id);
-      }
+
       formData.append("file", payload.file);
-      return request<{ case: Case; report: ManualReport; merged: boolean }>(
-        "/api/reports",
-        {
-          method: "POST",
-          body: formData,
-        },
-      );
+      return request<{
+        case: Case;
+        report: ManualReport;
+        deduplicated: boolean;
+      }>("/api/reports", {
+        method: "POST",
+        body: formData,
+      });
     }
 
-    return request<{ case: Case; report: ManualReport; merged: boolean }>(
+    return request<{ case: Case; report: ManualReport; deduplicated: boolean }>(
       "/api/reports",
       {
         method: "POST",
@@ -168,7 +196,6 @@ export const api = {
           source_type: payload.source_type,
           discovered_at: payload.discovered_at,
           description: payload.description,
-          involved_user_id: payload.involved_user_id || undefined,
         }),
       },
     );
@@ -185,8 +212,10 @@ export const api = {
     );
   },
 
-  startInvestigation(caseId: string): Promise<{ case: Case; started?: boolean }> {
-    return request<{ case: Case; started?: boolean }>(
+  startInvestigation(
+    caseId: string,
+  ): Promise<{ case_id: string; status: "started" }> {
+    return request<{ case_id: string; status: "started" }>(
       `/api/cases/${encodeURIComponent(caseId)}/investigate`,
       {
         method: "POST",
@@ -214,6 +243,23 @@ export const api = {
     );
   },
 
+  getDraft(id: string) {
+    return request<{ draft: NoticeDraft; approvals: Approval[] | null }>(
+      `/api/drafts/${encodeURIComponent(id)}`,
+    );
+  },
+  createDraft(
+    caseId: string,
+    payload: UpdateDraftPayload & {
+      recipient_type: NoticeDraft["recipient_type"];
+      evidence_refs: string[];
+    },
+  ) {
+    return request<{ draft: NoticeDraft }>(
+      `/api/cases/${encodeURIComponent(caseId)}/drafts`,
+      { method: "POST", body: JSON.stringify(payload) },
+    );
+  },
   updateDraft(
     draftId: string,
     payload: UpdateDraftPayload,
@@ -253,10 +299,8 @@ export const api = {
     );
   },
 
-  dispatchDraft(
-    draftId: string,
-  ): Promise<{ notice: DispatchedNotice; case: Case; draft: NoticeDraft }> {
-    return request<{ notice: DispatchedNotice; case: Case; draft: NoticeDraft }>(
+  dispatchDraft(draftId: string): Promise<{ notice: DispatchedNotice }> {
+    return request<{ notice: DispatchedNotice }>(
       `/api/drafts/${encodeURIComponent(draftId)}/dispatch`,
       {
         method: "POST",

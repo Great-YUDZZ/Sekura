@@ -1,18 +1,18 @@
-import { useState } from "react";
+import { redact, prettyJson } from "../../lib/trace";
+
 import {
   Activity,
   AlertCircle,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
-  Lock,
   Play,
-  Terminal,
 } from "lucide-react";
 import type { AgentTrace, TraceEventType } from "../../types/sekura";
 
 interface AgentTracePanelProps {
   traces: AgentTrace[];
+  draftMode?: boolean;
+  disabled?: boolean;
   streamStatus: "idle" | "connecting" | "connected" | "closed" | "error";
   isStarting?: boolean;
   canStartInvestigation?: boolean;
@@ -21,118 +21,62 @@ interface AgentTracePanelProps {
 
 const eventTypeLabels: Record<TraceEventType, string> = {
   thought: "Penalaran Agen",
-  tool_call: "Pemanggilan Tool",
-  tool_result: "Hasil Tool (Termasking)",
+  tool_call: "Panggilan",
+  tool_result: "Berhasil",
   conclusion: "Kesimpulan",
   error: "Kendala",
 };
 
-const eventToneClasses: Record<TraceEventType, string> = {
-  thought:
-    "bg-[var(--sekura-status-neutral-bg)] text-[var(--sekura-status-neutral-fg)] border-[var(--sekura-status-neutral-border)]",
-  tool_call:
-    "bg-[var(--sekura-status-info-bg)] text-[var(--sekura-status-info-fg)] border-[var(--sekura-status-info-border)]",
-  tool_result:
-    "bg-[var(--sekura-status-success-bg)] text-[var(--sekura-status-success-fg)] border-[var(--sekura-status-success-border)]",
-  conclusion:
-    "bg-[var(--sekura-status-warning-bg)] text-[var(--sekura-status-warning-fg)] border-[var(--sekura-status-warning-border)]",
-  error:
-    "bg-[var(--sekura-status-danger-bg)] text-[var(--sekura-status-danger-fg)] border-[var(--sekura-status-danger-border)]",
-};
-
-function prettyJson(raw?: string): string {
-  if (!raw) return "";
-  try {
-    return JSON.stringify(JSON.parse(raw), null, 2);
-  } catch {
-    return raw;
-  }
-}
-
 function TraceRow({ trace }: { trace: AgentTrace }) {
-  const [expanded, setExpanded] = useState(
-    trace.event_type === "tool_result" || trace.event_type === "conclusion",
+  const failed =
+    trace.event_type === "error" || /"error"\s*:/.test(trace.output_json ?? "");
+  const payload = trace.input_json || trace.output_json;
+  const row = (
+    <>
+      <time>{new Date(trace.created_at).toLocaleTimeString("id-ID")}</time>
+      <span
+        className={
+          failed
+            ? "error"
+            : trace.event_type === "tool_result"
+              ? "text-emerald-700"
+              : ""
+        }
+      >
+        {failed ? "Gagal" : eventTypeLabels[trace.event_type]}
+      </span>
+      {trace.tool_name && <code>{trace.tool_name}</code>}
+    </>
   );
-  const hasPayload = Boolean(trace.input_json || trace.output_json);
-
-  return (
-    <div className="border border-[var(--sekura-border)] rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-surface)] p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="text-xs font-mono font-semibold text-[var(--sekura-ink-muted)]">
-            #{trace.step_number}
-          </span>
-          <span
-            className={`inline-flex items-center px-2 py-0.5 rounded-[var(--sekura-radius-sm)] text-[11px] font-semibold border ${eventToneClasses[trace.event_type]}`}
-          >
-            {eventTypeLabels[trace.event_type]}
-          </span>
-          {trace.tool_name ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--sekura-radius-sm)] text-xs font-mono bg-[var(--sekura-surface-muted)] text-[var(--sekura-ink)] border border-[var(--sekura-border)]">
-              <Terminal className="w-3 h-3 text-[var(--sekura-ink-muted)]" />
-              {trace.tool_name}
-            </span>
-          ) : null}
-        </div>
-        <span className="text-[11px] text-[var(--sekura-ink-muted)] whitespace-nowrap">
-          {new Date(trace.created_at).toLocaleTimeString("id-ID")}
-        </span>
+  return payload ? (
+    <details>
+      <summary>
+        {row}
+        <ChevronDown size={15} />
+      </summary>
+      <div>
+        <p className="muted text-xs mb-2">
+          {trace.input_json ? "Parameter" : "Hasil tool"} · JSON tersamarkan
+        </p>
+        <pre>{prettyJson(payload)}</pre>
       </div>
-
-      <p className="mt-2 text-sm text-[var(--sekura-ink-secondary)] leading-relaxed break-words">
-        {trace.message}
+    </details>
+  ) : (
+    <div>
+      <div className="trace-head">{row}</div>
+      <p>
+        {failed
+          ? "Agen mengalami kendala. Periksa status investigasi."
+          : redact(trace.message)}
       </p>
-
-      {hasPayload ? (
-        <div className="mt-2.5">
-          <button
-            type="button"
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--sekura-accent)] hover:underline cursor-pointer"
-          >
-            {expanded ? (
-              <ChevronDown className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronRight className="w-3.5 h-3.5" />
-            )}
-            {expanded ? "Sembunyikan detail payload" : "Lihat input & output termasking"}
-          </button>
-
-          {expanded ? (
-            <div className="mt-2 space-y-2">
-              {trace.input_json ? (
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sekura-ink-muted)] mb-1">
-                    Input Parameter
-                  </p>
-                  <pre className="p-2.5 rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-canvas-subtle)] border border-[var(--sekura-border)] text-xs font-mono text-[var(--sekura-ink)] overflow-x-auto">
-                    {prettyJson(trace.input_json)}
-                  </pre>
-                </div>
-              ) : null}
-              {trace.output_json ? (
-                <div>
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <Lock className="w-3 h-3 text-[var(--sekura-status-success-fg)]" />
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--sekura-status-success-fg)]">
-                      Output Tool (Sudah Termasking / Bebas PII Mentah)
-                    </p>
-                  </div>
-                  <pre className="p-2.5 rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-canvas-subtle)] border border-[var(--sekura-status-success-border)] text-xs font-mono text-[var(--sekura-ink)] overflow-x-auto">
-                    {prettyJson(trace.output_json)}
-                  </pre>
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
     </div>
   );
 }
 
 export function AgentTracePanel({
   traces,
+  draftMode,
+  disabled,
   streamStatus,
   isStarting = false,
   canStartInvestigation = true,
@@ -158,7 +102,7 @@ export function AgentTracePanel({
         return (
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--sekura-status-warning-fg)]">
             <AlertCircle className="w-3.5 h-3.5" />
-            Aliran SSE Terputus
+            SSE terputus · Segarkan jika tidak tersambung kembali
           </span>
         );
       case "closed":
@@ -182,10 +126,11 @@ export function AgentTracePanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-[var(--sekura-ink)]">
-            Jejak Investigasi Agen AI (5 Tool Terbatas)
+            Agent Trace — Zero-PII
           </h2>
           <p className="text-xs text-[var(--sekura-ink-muted)] mt-0.5">
-            Agen hanya menerima statistik dan data termasking melalui masking layer deterministik.
+            Hasil tool melewati lapisan masking. Jejak terbaru tampil paling
+            atas.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -193,14 +138,18 @@ export function AgentTracePanel({
           {canStartInvestigation ? (
             <button
               type="button"
-              disabled={isStarting}
+              disabled={isStarting || disabled}
               onClick={() => {
                 void onStartInvestigation();
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[var(--sekura-radius-sm)] bg-[var(--sekura-accent)] text-[var(--sekura-ink-inverse)] hover:bg-[var(--sekura-accent-hover)] disabled:opacity-60 transition-colors cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
-              {isStarting ? "Menjalankan..." : "Jalankan Investigasi"}
+              {isStarting
+                ? "Menjalankan..."
+                : draftMode
+                  ? "Susun Draf"
+                  : "Mulai Investigasi"}
             </button>
           ) : null}
         </div>
@@ -212,12 +161,12 @@ export function AgentTracePanel({
             Belum ada jejak investigasi untuk kasus ini.
           </p>
           <p className="text-xs text-[var(--sekura-ink-muted)] mt-1">
-            Klik tombol Jalankan Investigasi untuk memulai penelusuran otomatis agen.
+            Jejak akan muncul saat agen mulai bekerja.
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {traces.map((trace) => (
+        <div className="trace-list" tabIndex={0} aria-label="Jejak agen">
+          {[...traces].reverse().map((trace) => (
             <TraceRow key={trace.id} trace={trace} />
           ))}
         </div>

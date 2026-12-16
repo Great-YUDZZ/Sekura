@@ -2,7 +2,9 @@ import type { AgentTrace } from "../types/sekura";
 
 export interface TraceStreamHandlers {
   onTrace: (trace: AgentTrace) => void;
-  onStatusChange?: (status: "connecting" | "connected" | "closed" | "error") => void;
+  onStatusChange?: (
+    status: "connecting" | "connected" | "closed" | "error",
+  ) => void;
   onDone?: () => void;
 }
 
@@ -19,7 +21,12 @@ export function subscribeCaseTraces(
   const handleParsedTrace = (rawData: string) => {
     try {
       const parsed = JSON.parse(rawData) as AgentTrace;
-      if (parsed && typeof parsed.id === "string" && typeof parsed.message === "string") {
+      if (
+        !closedByCaller &&
+        parsed?.case_id === caseId &&
+        typeof parsed.id === "string" &&
+        typeof parsed.message === "string"
+      ) {
         handlers.onTrace(parsed);
       }
     } catch {

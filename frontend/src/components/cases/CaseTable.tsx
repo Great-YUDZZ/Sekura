@@ -12,10 +12,10 @@ export function CaseTable({ cases, onSelectCase }: CaseTableProps) {
   return (
     <div className="sekura-card overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
+        <table className="case-table w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-[var(--sekura-border)] bg-[var(--sekura-surface-muted)] text-[11px] font-semibold uppercase tracking-wider text-[var(--sekura-ink-muted)]">
-              <th className="px-4 py-3">Kasus</th>
+              <th className="px-4 py-3">ID Kasus · Ringkasan</th>
               <th className="px-4 py-3">Sumber</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Countdown 3x24 Jam</th>
@@ -70,9 +70,9 @@ export function CaseTable({ cases, onSelectCase }: CaseTableProps) {
                       e.stopPropagation();
                       onSelectCase(item.id);
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)] hover:bg-[var(--sekura-accent-soft)] hover:text-[var(--sekura-accent)] hover:border-[var(--sekura-accent-border)] transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs whitespace-nowrap font-semibold rounded-[var(--sekura-radius-sm)] border border-[var(--sekura-border-strong)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)] hover:bg-[var(--sekura-accent-soft)] hover:text-[var(--sekura-accent)] hover:border-[var(--sekura-accent-border)] transition-colors cursor-pointer"
                   >
-                    Buka
+                    Buka Detail
                     <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                 </td>

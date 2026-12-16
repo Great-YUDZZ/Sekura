@@ -14,18 +14,18 @@
   /* Ink / Text */
   --sekura-ink: #111827;
   --sekura-ink-secondary: #374151;
-  --sekura-ink-muted: #6b7280;
+  --sekura-ink-muted: #586272;
   --sekura-ink-inverse: #ffffff;
 
   /* Borders */
   --sekura-border: #e2e6ed;
   --sekura-border-strong: #cbd2df;
 
-  /* Primary Accent (Slate Cobalt - calm, authoritative, non-gradient) */
-  --sekura-accent: #1d4ed8;
-  --sekura-accent-hover: #1e40af;
-  --sekura-accent-soft: #eff6ff;
-  --sekura-accent-border: #bfdbfe;
+  /* Primary Accent (Teal - calm, authoritative, non-gradient) */
+  --sekura-accent: #086e66;
+  --sekura-accent-hover: #04564f;
+  --sekura-accent-soft: #e8f7f4;
+  --sekura-accent-border: #a6dcd4;
 
   /* Semantic Status: Success / Safe */
   --sekura-status-success-bg: #ecfdf3;
@@ -43,9 +43,9 @@
   --sekura-status-danger-border: #fecdca;
 
   /* Semantic Status: Info / Investigation */
-  --sekura-status-info-bg: #eff8ff;
-  --sekura-status-info-fg: #175cd3;
-  --sekura-status-info-border: #b2ddff;
+  --sekura-status-info-bg: #ecf8f7;
+  --sekura-status-info-fg: #096865;
+  --sekura-status-info-border: #acdad5;
 
   /* Semantic Status: Neutral */
   --sekura-status-neutral-bg: #f3f4f6;
@@ -53,8 +53,12 @@
   --sekura-status-neutral-border: #d1d5db;
 
   /* Typography */
-  --sekura-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --sekura-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sekura-font-sans:
+    "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    sans-serif;
+  --sekura-font-mono:
+    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+    monospace;
 
   /* Radii & Elevation */
   --sekura-radius-sm: 6px;

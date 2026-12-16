@@ -20,6 +20,7 @@ export interface ToastInput {
 }
 
 interface ToastItem extends ToastInput {
+  leaving?: boolean;
   id: string;
 }
 
@@ -37,8 +38,7 @@ const toneClasses: Record<ToastTone, string> = {
     "border-[var(--sekura-status-danger-border)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)]",
   warning:
     "border-[var(--sekura-status-warning-border)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)]",
-  info:
-    "border-[var(--sekura-status-info-border)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)]",
+  info: "border-[var(--sekura-status-info-border)] bg-[var(--sekura-surface)] text-[var(--sekura-ink)]",
 };
 
 const iconColorClasses: Record<ToastTone, string> = {
@@ -72,14 +72,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       timersRef.current.delete(id);
     }
-    setToasts((prev) => prev.filter((item) => item.id !== id));
+    setToasts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, leaving: true } : item)),
+    );
+    timersRef.current.set(
+      id,
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((item) => item.id !== id));
+        timersRef.current.delete(id);
+      }, 160),
+    );
   }, []);
 
   const pushToast = useCallback(
     (input: ToastInput) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const durationMs = input.durationMs ?? 4500;
-      setToasts((prev) => [...prev.slice(-3), { ...input, id }]);
+      const durationMs = input.durationMs ?? 3400;
+      setToasts((prev) => [...prev.slice(-1), { ...input, id }]);
 
       if (durationMs > 0) {
         const timer = window.setTimeout(() => {
@@ -116,11 +125,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={toast.id}
             role="status"
+            data-leaving={toast.leaving}
             className={`pointer-events-auto rounded-[var(--sekura-radius-md)] border p-3.5 shadow-[var(--sekura-shadow-md)] flex items-start gap-3 ${toneClasses[toast.tone]}`}
           >
             <ToastIcon tone={toast.tone} />
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold leading-snug">{toast.title}</p>
+              <p className="text-sm font-semibold leading-snug">
+                {toast.title}
+              </p>
               {toast.description ? (
                 <p className="mt-0.5 text-xs text-[var(--sekura-ink-secondary)] break-words">
                   {toast.description}
