@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/subtle"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +14,9 @@ import (
 	"sekura/backend/internal/repository"
 	"sekura/backend/internal/security"
 )
+
+// ErrInvalidHITLToken menandakan hitl_token kosong, tidak ditemukan di database, atau statusnya bukan approved.
+var ErrInvalidHITLToken = errors.New("hitl_token tidak valid atau belum berstatus approved di database")
 
 // DispatcherService performs final external notice dispatch strictly outside the LLM agent.
 type DispatcherService struct {
@@ -28,9 +34,14 @@ func NewDispatcherService(cases repository.CaseRepository, drafts repository.Dra
 	}
 }
 
-// DispatchNotice verifies case state == disetujui, SoD, and exact SHA-256 hash consistency
-// across draft content, stored draft hash, and latest approval record before dispatching.
-func (s *DispatcherService) DispatchNotice(ctx context.Context, draftID, actorID string, actorRole domain.UserRole) (*domain.DispatchedNotice, error) {
+// DispatchNotice verifies hitl_token against database approval records (decision == approved),
+// case state == disetujui, SoD, and exact SHA-256 hash consistency before dispatching.
+func (s *DispatcherService) DispatchNotice(ctx context.Context, draftID, hitlToken, actorID string, actorRole domain.UserRole) (*domain.DispatchedNotice, error) {
+	token := strings.TrimSpace(hitlToken)
+	if token == "" {
+		return nil, fmt.Errorf("%w: hitl_token wajib disertakan sebelum mengirim notifikasi", ErrInvalidHITLToken)
+	}
+
 	draft, err := s.drafts.GetByID(ctx, draftID)
 	if err != nil {
 		return nil, err
@@ -57,19 +68,22 @@ func (s *DispatcherService) DispatchNotice(ctx context.Context, draftID, actorID
 	if err != nil {
 		return nil, err
 	}
-	var latestApproved *domain.Approval
-	for i := len(approvals) - 1; i >= 0; i-- {
-		if approvals[i].Decision == "approved" {
+	var matchedApproval *domain.Approval
+	for i := range approvals {
+		if subtle.ConstantTimeCompare([]byte(approvals[i].ID), []byte(token)) == 1 {
 			ap := approvals[i]
-			latestApproved = &ap
+			matchedApproval = &ap
 			break
 		}
 	}
-	if latestApproved == nil {
-		return nil, fmt.Errorf("%w: tidak ditemukan catatan approval yang sah untuk draf ini", ErrDraftHashMismatch)
+	if matchedApproval == nil {
+		return nil, fmt.Errorf("%w: hitl_token tidak ditemukan untuk draf ini", ErrInvalidHITLToken)
 	}
-	if latestApproved.ContentHash != draft.ContentHash || latestApproved.ContentHash != recomputed {
-		return nil, fmt.Errorf("%w: approval content_hash (%s) tidak cocok dengan draf (%s)", ErrDraftHashMismatch, latestApproved.ContentHash, recomputed)
+	if matchedApproval.Decision != "approved" {
+		return nil, fmt.Errorf("%w: status approval untuk hitl_token adalah %s (harus approved)", ErrInvalidHITLToken, matchedApproval.Decision)
+	}
+	if matchedApproval.ContentHash != draft.ContentHash || matchedApproval.ContentHash != recomputed {
+		return nil, fmt.Errorf("%w: approval content_hash (%s) tidak cocok dengan draf (%s)", ErrDraftHashMismatch, matchedApproval.ContentHash, recomputed)
 	}
 
 	if err := domain.ValidateTransition(c.State, domain.StateTerkirim); err != nil {
@@ -109,7 +123,8 @@ func (s *DispatcherService) DispatchNotice(ctx context.Context, draftID, actorID
 	_ = s.audit.Log(ctx, &c.ID, actorID, string(actorRole), "NOTICE_DISPATCHED", map[string]any{
 		"notice_id":      notice.ID,
 		"draft_id":       draft.ID,
-		"approval_id":    latestApproved.ID,
+		"approval_id":    matchedApproval.ID,
+		"hitl_token":     matchedApproval.ID,
 		"content_hash":   notice.ContentHash,
 		"recipient_type": notice.RecipientType,
 		"recipient_addr": notice.RecipientAddr,

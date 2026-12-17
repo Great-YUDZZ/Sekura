@@ -18,6 +18,12 @@ import type {
   UpdateDraftPayload,
   User,
   UserRole,
+  SetupStatus,
+  SetupUpdatePayload,
+  TestDBResult,
+  TestLLMResult,
+  SetupDBMode,
+  SetupAIProvider,
 } from "../types/sekura";
 
 export class ApiError extends Error {
@@ -112,6 +118,77 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   health: () =>
     request<{ storage_mode: string; llm_provider: string }>("/api/health"),
+
+  // Setup Wizard & Integrasi Self-Hosted
+  getSetupStatus(): Promise<SetupStatus> {
+    return request<SetupStatus>("/api/setup/status");
+  },
+
+  testSetupDB(
+    payload: {
+      db_mode: SetupDBMode;
+      target_db_url: string;
+    },
+    setupToken?: string,
+  ): Promise<TestDBResult> {
+    return request<TestDBResult>("/api/setup/test-db", {
+      method: "POST",
+      headers: setupToken ? { "X-Sekura-Setup-Token": setupToken } : undefined,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  testSetupLLM(
+    payload: {
+      ai_provider: SetupAIProvider;
+      ai_base_url: string;
+      ai_model: string;
+      ai_api_key: string;
+    },
+    setupToken?: string,
+  ): Promise<TestLLMResult> {
+    return request<TestLLMResult>("/api/setup/test-llm", {
+      method: "POST",
+      headers: setupToken ? { "X-Sekura-Setup-Token": setupToken } : undefined,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  completeSetup(
+    payload: SetupUpdatePayload,
+    setupToken?: string,
+  ): Promise<SetupStatus> {
+    return request<SetupStatus>("/api/setup/complete", {
+      method: "POST",
+      headers: setupToken ? { "X-Sekura-Setup-Token": setupToken } : undefined,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateSetupSettings(payload: SetupUpdatePayload): Promise<SetupStatus> {
+    return request<SetupStatus>("/api/setup/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Manajemen Tim (khusus CTO / Approver Cadangan)
+  listUsers(): Promise<{ users: User[] }> {
+    return request<{ users: User[] }>("/api/users");
+  },
+
+  createUser(payload: {
+    name: string;
+    email: string;
+    role: UserRole;
+    password: string;
+  }): Promise<{ user: User }> {
+    return request<{ user: User }>("/api/users", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
   // Autentikasi
   login(email: string, password: string): Promise<{ user: User }> {
     return request<{ user: User }>("/api/auth/login", {
@@ -276,14 +353,15 @@ export const api = {
   approveDraft(
     draftId: string,
     payload: DraftApprovalPayload,
-  ): Promise<{ draft: NoticeDraft; approval: Approval }> {
-    return request<{ draft: NoticeDraft; approval: Approval }>(
-      `/api/drafts/${encodeURIComponent(draftId)}/approve`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      },
-    );
+  ): Promise<{ draft: NoticeDraft; approval: Approval; hitl_token?: string }> {
+    return request<{
+      draft: NoticeDraft;
+      approval: Approval;
+      hitl_token?: string;
+    }>(`/api/drafts/${encodeURIComponent(draftId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   rejectDraft(
@@ -299,11 +377,15 @@ export const api = {
     );
   },
 
-  dispatchDraft(draftId: string): Promise<{ notice: DispatchedNotice }> {
+  dispatchDraft(
+    draftId: string,
+    hitlToken: string,
+  ): Promise<{ notice: DispatchedNotice }> {
     return request<{ notice: DispatchedNotice }>(
       `/api/drafts/${encodeURIComponent(draftId)}/dispatch`,
       {
         method: "POST",
+        body: JSON.stringify({ hitl_token: hitlToken }),
       },
     );
   },

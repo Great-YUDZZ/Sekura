@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowRight,
   Eye,
@@ -65,6 +65,24 @@ export function useLogin({ onLoginSuccess }: LoginProps) {
 export function LoginPage(props: LoginProps) {
   const { run, busy, error } = useLogin(props);
   const [visible, show] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .getSetupStatus()
+      .then((res) => {
+        if (active && typeof res.demo_login_enabled === "boolean") {
+          setDemoEnabled(res.demo_login_enabled);
+        }
+      })
+      .catch(() => {
+        // Fallback aman: tetap tampilkan form login normal.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   return (
     <main className="login">
       <section>
@@ -119,19 +137,23 @@ export function LoginPage(props: LoginProps) {
               {busy === "form" ? "Memeriksa…" : "Masuk"} <ArrowRight />
             </button>
           </form>
-          <div className="eyebrow mb-3">Demo juri · Pilih peran</div>
-          {roles.map(([role, label, Icon]) => (
-            <button
-              key={role}
-              className="btn mb-2 w-full"
-              disabled={!!busy}
-              onClick={() => run(role)}
-            >
-              <Icon />
-              {busy === role ? "Menghubungkan…" : label}
-              <ArrowRight className="ml-auto" />
-            </button>
-          ))}
+          {demoEnabled && (
+            <>
+              <div className="eyebrow mb-3">Demo juri · Pilih peran</div>
+              {roles.map(([role, label, Icon]) => (
+                <button
+                  key={role}
+                  className="btn mb-2 w-full"
+                  disabled={!!busy}
+                  onClick={() => run(role)}
+                >
+                  <Icon />
+                  {busy === role ? "Menghubungkan…" : label}
+                  <ArrowRight className="ml-auto" />
+                </button>
+              ))}
+            </>
+          )}
         </div>
       </section>
       <aside>

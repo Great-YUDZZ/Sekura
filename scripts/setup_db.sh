@@ -11,7 +11,7 @@ psql -U "${PG_USER}" -tc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DB_DIR="$(dirname "${SCRIPT_DIR}")/db"
 
-for f in 001_init_roles_schemas.sql 002_sekura_app_tables.sql 003_target_sim_tables.sql 004_seed_demo.sql; do
+for f in 001_init_roles_schemas.sql 002_sekura_app_tables.sql 003_target_sim_tables.sql 004_seed_demo.sql 005_organization_settings.sql; do
   echo "Menjalankan ${f}..."
   psql -U "${PG_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -f "${DB_DIR}/${f}"
 done

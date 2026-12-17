@@ -32,6 +32,7 @@ type memoryDB struct {
 	auditEvents       []domain.AuditEvent
 	simCustomers      []domain.SimCustomer
 	simAccessLogs     []domain.SimAccessLog
+	settings          domain.OrganizationSettings
 }
 
 // NewMemoryStores membuat repository in-memory yang thread-safe beserta data seed demo.
@@ -125,14 +126,16 @@ func NewMemoryStores() *Stores {
 
 	db.simCustomers = generateSyntheticCustomers(250)
 	db.simAccessLogs = generateSyntheticAccessLogs(now)
+	db.settings = *DefaultOrganizationSettings(true)
 
 	return &Stores{
-		Users:   &memUserRepo{db: db},
-		Permits: &memPermitRepo{db: db},
-		Cases:   &memCaseRepo{db: db},
-		Drafts:  &memDraftRepo{db: db},
-		Audit:   &memAuditRepo{db: db},
-		Sim:     &memSimRepo{db: db},
+		Users:    &memUserRepo{db: db},
+		Permits:  &memPermitRepo{db: db},
+		Cases:    &memCaseRepo{db: db},
+		Drafts:   &memDraftRepo{db: db},
+		Audit:    &memAuditRepo{db: db},
+		Sim:      NewDynamicSimRepository(&memSimRepo{db: db}),
+		Settings: &memSettingsRepo{db: db},
 	}
 }
 
@@ -300,6 +303,25 @@ func (r *memUserRepo) GetByRole(ctx context.Context, role domain.UserRole) (*dom
 		}
 	}
 	return nil, ErrNotFound
+}
+
+func (r *memUserRepo) Create(ctx context.Context, u *domain.User) error {
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	cp := *u
+	cp.Email = strings.ToLower(strings.TrimSpace(cp.Email))
+	if cp.CreatedAt.IsZero() {
+		cp.CreatedAt = time.Now().UTC()
+	}
+	// Jika email sudah ada, timpa record lama dengan ID lama agar tidak duplikat.
+	for existingID, existing := range r.db.users {
+		if strings.EqualFold(existing.Email, cp.Email) {
+			cp.ID = existingID
+			break
+		}
+	}
+	r.db.users[cp.ID] = cp
+	return nil
 }
 
 func (r *memUserRepo) List(ctx context.Context) ([]domain.User, error) {
@@ -905,4 +927,31 @@ func normalizePhone(s string) string {
 		return ""
 	}
 	return d
+}
+
+// --- SettingsRepository ---
+
+type memSettingsRepo struct {
+	db *memoryDB
+}
+
+func (r *memSettingsRepo) Get(ctx context.Context) (*domain.OrganizationSettings, error) {
+	r.db.mu.RLock()
+	defer r.db.mu.RUnlock()
+	cp := r.db.settings
+	cp.MonitoredTables = append([]string(nil), r.db.settings.MonitoredTables...)
+	return &cp, nil
+}
+
+func (r *memSettingsRepo) Save(ctx context.Context, s *domain.OrganizationSettings) error {
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+	cp := *s
+	cp.ID = "default"
+	cp.MonitoredTables = append([]string(nil), s.MonitoredTables...)
+	if cp.UpdatedAt.IsZero() {
+		cp.UpdatedAt = time.Now().UTC()
+	}
+	r.db.settings = cp
+	return nil
 }

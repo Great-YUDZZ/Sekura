@@ -3,6 +3,7 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -122,7 +123,11 @@ func (h *DraftHandler) EditDraft(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"draft": newDraft})
 }
 
-// DispatchDraft dispatches an approved draft to the simulated inbox after verifying SoD and content_hash.
+type dispatchDraftRequest struct {
+	HITLToken string `json:"hitl_token"`
+}
+
+// DispatchDraft dispatches an approved draft to the simulated inbox after verifying hitl_token, SoD, and content_hash.
 func (h *DraftHandler) DispatchDraft(w http.ResponseWriter, r *http.Request) {
 	claims, ok := claimsFromContext(r.Context())
 	if !ok {
@@ -131,7 +136,16 @@ func (h *DraftHandler) DispatchDraft(w http.ResponseWriter, r *http.Request) {
 	}
 	draftID := chi.URLParam(r, "id")
 
-	notice, err := h.dispatcher.DispatchNotice(r.Context(), draftID, claims.UserID, claims.Role)
+	var req dispatchDraftRequest
+	if r.Body != nil {
+		_ = decodeJSONTolerant(r, &req)
+	}
+	hitlToken := strings.TrimSpace(req.HITLToken)
+	if hitlToken == "" {
+		hitlToken = strings.TrimSpace(r.Header.Get("X-Sekura-HITL-Token"))
+	}
+
+	notice, err := h.dispatcher.DispatchNotice(r.Context(), draftID, hitlToken, claims.UserID, claims.Role)
 	if err != nil {
 		writeServiceError(w, err)
 		return

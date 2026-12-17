@@ -249,3 +249,70 @@ export interface UpdateDraftPayload {
 export interface DraftApprovalPayload {
   reason: string;
 }
+
+export type SetupDBMode = "builtin_sim" | "external_postgres";
+export type SetupAIProvider = "gemini" | "openai_compat" | "mock";
+
+export interface SetupStatus {
+  setup_completed: boolean;
+  setup_token_required?: boolean;
+  demo_login_enabled?: boolean;
+  org_name: string;
+  regulator_name: string;
+  regulator_email: string;
+  monitored_tables: string[];
+  db_mode: SetupDBMode;
+  has_target_db_url: boolean;
+  ai_provider: SetupAIProvider;
+  ai_base_url?: string;
+  ai_model: string;
+  has_api_key: boolean;
+  api_key_masked?: string;
+  active_llm_provider: string;
+  updated_by: string;
+  updated_at: string;
+}
+
+export interface TestDBResult {
+  connected: boolean;
+  read_only_checked: boolean;
+  is_read_only: boolean;
+  message: string;
+  write_grant_count: number;
+}
+
+export interface TestLLMResult {
+  connected: boolean;
+  provider_name: string;
+  reply_preview?: string;
+  message: string;
+}
+
+export interface AdminAccountInput {
+  name: string;
+  email: string;
+  password: string;
+}
+
+export interface SetupUpdatePayload {
+  org_name?: string;
+  regulator_name?: string;
+  regulator_email?: string;
+  monitored_tables?: string[];
+  db_mode?: SetupDBMode;
+  target_db_url?: string;
+  ai_provider?: SetupAIProvider;
+  ai_base_url?: string;
+  ai_model?: string;
+  ai_api_key?: string;
+  use_demo_preset?: boolean;
+  cto_account?: AdminAccountInput;
+  backup_account?: AdminAccountInput;
+}
+
+export interface CreateUserPayload {
+  name: string;
+  email: string;
+  role: UserRole;
+  password: string;
+}

@@ -29,11 +29,15 @@ type Dependencies struct {
 	HITL         *service.HITLService
 	Dispatcher   *service.DispatcherService
 	Audit        *service.AuditLogger
+	Setup        *service.SetupService
 	Orchestrator *agent.Orchestrator
 	SSEHub       *agent.SSEHub
-	CORSOrigin   string
-	StorageMode  string
-	LLMProvider  string
+	CORSOrigin     string
+	StorageMode    string
+	LLMProvider    string
+	LLMNameFunc    func() string
+	SetupToken     string
+	AllowDemoLogin *bool
 }
 
 // NewRouter builds the Chi router with CORS, logging, auth middleware, and all Sekura API routes.
@@ -44,7 +48,18 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(corsMiddleware(deps.CORSOrigin))
 
-	authH := &AuthHandler{users: deps.Stores.Users, auth: deps.Auth, audit: deps.Audit}
+	allowDemo := true
+	if deps.AllowDemoLogin != nil {
+		allowDemo = *deps.AllowDemoLogin
+	}
+
+	authH := &AuthHandler{
+		users:          deps.Stores.Users,
+		auth:           deps.Auth,
+		audit:          deps.Audit,
+		allowDemoLogin: allowDemo,
+	}
+	userH := &UserHandler{users: deps.Stores.Users, audit: deps.Audit}
 	gateH := &GateHandler{gate: deps.Gate, report: deps.Report}
 	caseH := &CaseHandler{
 		stores:       deps.Stores,
@@ -59,17 +74,40 @@ func NewRouter(deps Dependencies) http.Handler {
 		drafts:     deps.Stores.Drafts,
 	}
 	auditH := &AuditHandler{audit: deps.Audit, drafts: deps.Stores.Drafts}
+	var setupH *SetupHandler
+	if deps.Setup != nil {
+		setupH = &SetupHandler{
+			setup:          deps.Setup,
+			auth:           deps.Auth,
+			setupToken:     deps.SetupToken,
+			allowDemoLogin: allowDemo,
+		}
+	}
 
 	r.Route("/api", func(api chi.Router) {
 		api.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+			llmName := deps.LLMProvider
+			if deps.LLMNameFunc != nil {
+				llmName = deps.LLMNameFunc()
+			}
 			writeJSON(w, http.StatusOK, map[string]any{
 				"status":       "ok",
 				"service":      "sekura-backend",
 				"storage_mode": deps.StorageMode,
-				"llm_provider": deps.LLMProvider,
+				"llm_provider": llmName,
 				"time":         time.Now().UTC().Format(time.RFC3339),
 			})
 		})
+
+		if setupH != nil {
+			api.Route("/setup", func(setupR chi.Router) {
+				setupR.Get("/status", setupH.GetStatus)
+				setupR.Post("/test-db", setupH.TestDB)
+				setupR.Post("/test-llm", setupH.TestLLM)
+				setupR.Post("/complete", setupH.CompleteSetup)
+				setupR.With(requireAuth(deps.Auth)).Put("/settings", setupH.UpdateSettings)
+			})
+		}
 
 		api.Route("/auth", func(authR chi.Router) {
 			authR.Post("/login", authH.Login)
@@ -82,7 +120,7 @@ func NewRouter(deps Dependencies) http.Handler {
 			protected.Use(requireAuth(deps.Auth))
 
 			protected.Get("/permits", gateH.ListPermits)
-			protected.Post("/permits", gateH.CreatePermit)
+			protected.With(requireApprover()).Post("/permits", gateH.CreatePermit)
 			protected.Post("/gate/export", gateH.EvaluateExport)
 			protected.Post("/gate/break-glass", gateH.TriggerBreakGlass)
 			protected.Post("/export-gate/check", gateH.EvaluateExport)
@@ -92,25 +130,28 @@ func NewRouter(deps Dependencies) http.Handler {
 
 			protected.Get("/cases", caseH.ListCases)
 			protected.Get("/cases/{id}", caseH.GetCaseDetail)
-			protected.Post("/cases/{id}/investigate", caseH.InvestigateCase)
+			protected.With(requireApprover()).Post("/cases/{id}/investigate", caseH.InvestigateCase)
 			protected.Get("/cases/{id}/traces/stream", caseH.StreamTraces)
 
-			protected.Post("/cases/{id}/decision", hitlH.DecideCase)
+			protected.With(requireApprover()).Post("/cases/{id}/decision", hitlH.DecideCase)
 			protected.Get("/cases/{id}/drafts", draftH.ListCaseDrafts)
-			protected.Post("/cases/{id}/drafts", draftH.CreateDraft)
+			protected.With(requireApprover()).Post("/cases/{id}/drafts", draftH.CreateDraft)
 
 			protected.Get("/drafts/{id}", draftH.GetDraft)
-			protected.Put("/drafts/{id}", draftH.EditDraft)
-			protected.Patch("/drafts/{id}", draftH.EditDraft)
-			protected.Post("/drafts/{id}/approve", hitlH.ApproveDraft)
-			protected.Post("/drafts/{id}/reject", hitlH.RejectDraft)
-			protected.Post("/drafts/{id}/dispatch", draftH.DispatchDraft)
+			protected.With(requireApprover()).Put("/drafts/{id}", draftH.EditDraft)
+			protected.With(requireApprover()).Patch("/drafts/{id}", draftH.EditDraft)
+			protected.With(requireApprover()).Post("/drafts/{id}/approve", hitlH.ApproveDraft)
+			protected.With(requireApprover()).Post("/drafts/{id}/reject", hitlH.RejectDraft)
+			protected.With(requireApprover()).Post("/drafts/{id}/dispatch", draftH.DispatchDraft)
 			protected.Get("/drafts/{id}/pdf", draftH.DownloadPDF)
 
-			protected.Get("/audit", auditH.ListAuditEvents)
-			protected.Get("/audit/verify", auditH.VerifyAuditChain)
-			protected.Post("/audit/verify", auditH.VerifyAuditChain)
-			protected.Get("/inbox", auditH.ListInbox)
+			protected.With(requireApprover()).Get("/audit", auditH.ListAuditEvents)
+			protected.With(requireApprover()).Get("/audit/verify", auditH.VerifyAuditChain)
+			protected.With(requireApprover()).Post("/audit/verify", auditH.VerifyAuditChain)
+			protected.With(requireApprover()).Get("/inbox", auditH.ListInbox)
+
+			protected.With(requireApprover()).Get("/users", userH.ListUsers)
+			protected.With(requireApprover()).Post("/users", userH.CreateUser)
 		})
 	})
 
@@ -127,7 +168,7 @@ func corsMiddleware(allowedOrigin string) func(http.Handler) http.Handler {
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Sekura-Setup-Token, X-Sekura-HITL-Token")
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -175,6 +216,23 @@ func requireAuth(auth *security.AuthManager) func(http.Handler) http.Handler {
 	}
 }
 
+func requireApprover() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims, ok := claimsFromContext(r.Context())
+			if !ok {
+				writeError(w, http.StatusUnauthorized, "sesi autentikasi tidak valid")
+				return
+			}
+			if !domain.IsApproverRole(claims.Role) {
+				writeError(w, http.StatusForbidden, "akses ditolak: hanya CTO atau Approver Cadangan yang berwenang melakukan aksi ini")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func claimsFromContext(ctx context.Context) (*security.Claims, bool) {
 	claims, ok := ctx.Value(claimsContextKey{}).(*security.Claims)
 	return claims, ok && claims != nil
@@ -196,7 +254,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, domain.ErrSeparationOfDuties), errors.Is(err, domain.ErrUnauthorizedRole):
+	case errors.Is(err, domain.ErrSeparationOfDuties), errors.Is(err, domain.ErrUnauthorizedRole), errors.Is(err, service.ErrInvalidHITLToken):
 		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, service.ErrDraftHashMismatch):
 		writeError(w, http.StatusConflict, err.Error())

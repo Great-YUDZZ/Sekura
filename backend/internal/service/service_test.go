@@ -253,9 +253,17 @@ func TestDispatcher_HashMismatchRejectionAndSuccess(t *testing.T) {
 		t.Fatalf("CreateDraft failed: %v", err)
 	}
 
-	approvedDraft, _, err := hitl.ApproveOrRejectDraft(ctx, draft.ID, "usr-cto-001", domain.RoleCTO, true, "Disetujui CTO")
+	approvedDraft, approval, err := hitl.ApproveOrRejectDraft(ctx, draft.ID, "usr-cto-001", domain.RoleCTO, true, "Disetujui CTO")
 	if err != nil {
 		t.Fatalf("ApproveOrRejectDraft failed: %v", err)
+	}
+
+	// Empty or forged hitl_token MUST be rejected before dispatch!
+	if _, err := disp.DispatchNotice(ctx, approvedDraft.ID, "", "usr-cto-001", domain.RoleCTO); !errors.Is(err, ErrInvalidHITLToken) {
+		t.Fatalf("expected ErrInvalidHITLToken for empty token, got %v", err)
+	}
+	if _, err := disp.DispatchNotice(ctx, approvedDraft.ID, "token-asal-palsu", "usr-cto-001", domain.RoleCTO); !errors.Is(err, ErrInvalidHITLToken) {
+		t.Fatalf("expected ErrInvalidHITLToken for forged token, got %v", err)
 	}
 
 	// Tamper draft body without updating hash -> Dispatcher MUST reject!
@@ -265,7 +273,7 @@ func TestDispatcher_HashMismatchRejectionAndSuccess(t *testing.T) {
 		t.Fatalf("failed to update tampered draft: %v", err)
 	}
 
-	_, err = disp.DispatchNotice(ctx, approvedDraft.ID, "usr-cto-001", domain.RoleCTO)
+	_, err = disp.DispatchNotice(ctx, approvedDraft.ID, approval.ID, "usr-cto-001", domain.RoleCTO)
 	if !errors.Is(err, ErrDraftHashMismatch) {
 		t.Fatalf("expected ErrDraftHashMismatch when draft tampered after approval, got %v", err)
 	}
@@ -274,7 +282,7 @@ func TestDispatcher_HashMismatchRejectionAndSuccess(t *testing.T) {
 	if err := stores.Drafts.Update(ctx, approvedDraft); err != nil {
 		t.Fatalf("failed to restore draft: %v", err)
 	}
-	dispatched, err := disp.DispatchNotice(ctx, approvedDraft.ID, "usr-cto-001", domain.RoleCTO)
+	dispatched, err := disp.DispatchNotice(ctx, approvedDraft.ID, approval.ID, "usr-cto-001", domain.RoleCTO)
 	if err != nil {
 		t.Fatalf("expected dispatch to succeed, got %v", err)
 	}

@@ -202,3 +202,21 @@ type SimAccessLog struct {
 	Success    bool      `json:"success"`
 	CreatedAt  time.Time `json:"created_at"`
 }
+
+// OrganizationSettings menyimpan konfigurasi self-hosted perusahaan (rahasia terenkripsi AES-256-GCM).
+type OrganizationSettings struct {
+	ID              string    `json:"id"`
+	OrgName         string    `json:"org_name"`
+	RegulatorName   string    `json:"regulator_name"`
+	RegulatorEmail  string    `json:"regulator_email"`
+	MonitoredTables []string  `json:"monitored_tables"`
+	DBMode          string    `json:"db_mode"` // builtin_sim | external_postgres
+	TargetDBURLEnc  string    `json:"-"`
+	AIProvider      string    `json:"ai_provider"` // gemini | openai_compat | mock
+	AIBaseURL       string    `json:"ai_base_url,omitempty"`
+	AIModel         string    `json:"ai_model"`
+	AIAPIKeyEnc     string    `json:"-"`
+	SetupCompleted  bool      `json:"setup_completed"`
+	UpdatedBy       string    `json:"updated_by"`
+	UpdatedAt       time.Time `json:"updated_at"`
+}

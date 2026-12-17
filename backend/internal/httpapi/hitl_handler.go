@@ -75,8 +75,12 @@ func (h *HITLHandler) handleDraftApproval(w http.ResponseWriter, r *http.Request
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"draft":    draft,
 		"approval": approval,
-	})
+	}
+	if approve && approval != nil {
+		payload["hitl_token"] = approval.ID
+	}
+	writeJSON(w, http.StatusOK, payload)
 }

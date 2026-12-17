@@ -375,7 +375,24 @@ export function CaseDetailPage({
     setProcessingHitl2(true);
     setActionError("");
     try {
-      await api.dispatchDraft(draftId);
+      let approvedList = approvals.filter(
+        (a) => a.draft_id === draftId && a.decision === "approved",
+      );
+      if (approvedList.length === 0) {
+        const fresh = await api.getDraft(draftId);
+        approvedList = (fresh.approvals ?? []).filter(
+          (a) => a.draft_id === draftId && a.decision === "approved",
+        );
+      }
+      const hitlToken = approvedList[approvedList.length - 1]?.id ?? "";
+      if (!hitlToken) {
+        throw new ApiError(
+          "Token persetujuan HITL 2 (hitl_token) berstatus approved tidak ditemukan.",
+          403,
+        );
+      }
+
+      await api.dispatchDraft(draftId, hitlToken);
       pushToast({
         tone: "success",
         title: "Surat Terkirim ke Inbox Simulasi",
