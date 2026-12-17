@@ -18,6 +18,7 @@ import type {
   TestDBResult,
   TestLLMResult,
   User,
+  UserRole,
 } from "../types/sekura";
 import { useToast } from "../components/boundary/ToastProvider";
 import { LoadingSkeleton } from "../components/boundary/LoadingSkeleton";
@@ -68,12 +69,22 @@ export function SetupWizardPage({
   const [aiAPIKey, setAiAPIKey] = useState("");
 
   // Step 4: Akun Admin Pertama (khusus first_run)
+  const [setupToken, setSetupToken] = useState("");
   const [ctoName, setCtoName] = useState("");
   const [ctoEmail, setCtoEmail] = useState("");
   const [ctoPassword, setCtoPassword] = useState("");
   const [backupName, setBackupName] = useState("");
   const [backupEmail, setBackupEmail] = useState("");
   const [backupPassword, setBackupPassword] = useState("");
+
+  // Step 4 (settings): Manajemen Anggota Tim
+  const [teamUsers, setTeamUsers] = useState<User[]>([]);
+  const [teamLoading, setTeamLoading] = useState(false);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [newUserName, setNewUserName] = useState("");
+  const [newUserEmail, setNewUserEmail] = useState("");
+  const [newUserRole, setNewUserRole] = useState<UserRole>("engineer");
+  const [newUserPassword, setNewUserPassword] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -115,15 +126,69 @@ export function SetupWizardPage({
     currentUser?.role === "cto" ||
     currentUser?.role === "backup_approver";
 
+  useEffect(() => {
+    if (mode !== "settings" || !canMutate) return;
+    let active = true;
+    setTeamLoading(true);
+    api
+      .listUsers()
+      .then((res) => {
+        if (active) setTeamUsers(res.users || []);
+      })
+      .catch(() => {
+        // Biarkan kosong jika gagal memuat daftar tim.
+      })
+      .finally(() => {
+        if (active) setTeamLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode, canMutate]);
+
+  async function handleCreateUser() {
+    setCreatingUser(true);
+    setErrorMsg("");
+    try {
+      const res = await api.createUser({
+        name: newUserName.trim(),
+        email: newUserEmail.trim(),
+        role: newUserRole,
+        password: newUserPassword,
+      });
+      setTeamUsers((prev) => [...prev, res.user]);
+      setNewUserName("");
+      setNewUserEmail("");
+      setNewUserRole("engineer");
+      setNewUserPassword("");
+      pushToast({
+        tone: "success",
+        title: "Anggota Tim Ditambahkan",
+        description: `Akun ${res.user.email} (${res.user.role}) siap digunakan dan tercatat di audit log.`,
+      });
+    } catch (e) {
+      setErrorMsg(
+        e instanceof ApiError ? e.message : "Gagal menambahkan anggota tim.",
+      );
+    } finally {
+      setCreatingUser(false);
+    }
+  }
+
+  const activeSetupToken = mode === "first_run" ? setupToken.trim() : undefined;
+
   async function handleTestDB() {
     setTestingDB(true);
     setDbTestResult(null);
     setErrorMsg("");
     try {
-      const res = await api.testSetupDB({
-        db_mode: dbMode,
-        target_db_url: targetDBURL.trim(),
-      });
+      const res = await api.testSetupDB(
+        {
+          db_mode: dbMode,
+          target_db_url: targetDBURL.trim(),
+        },
+        activeSetupToken,
+      );
       setDbTestResult(res);
       pushToast({
         tone: res.connected && res.is_read_only ? "success" : "warning",
@@ -142,12 +207,15 @@ export function SetupWizardPage({
     setLlmTestResult(null);
     setErrorMsg("");
     try {
-      const res = await api.testSetupLLM({
-        ai_provider: aiProvider,
-        ai_base_url: aiBaseURL.trim(),
-        ai_model: aiModel.trim(),
-        ai_api_key: aiAPIKey.trim(),
-      });
+      const res = await api.testSetupLLM(
+        {
+          ai_provider: aiProvider,
+          ai_base_url: aiBaseURL.trim(),
+          ai_model: aiModel.trim(),
+          ai_api_key: aiAPIKey.trim(),
+        },
+        activeSetupToken,
+      );
       setLlmTestResult(res);
       pushToast({
         tone: res.connected ? "success" : "error",
@@ -165,7 +233,10 @@ export function SetupWizardPage({
     setSaving(true);
     setErrorMsg("");
     try {
-      const res = await api.completeSetup({ use_demo_preset: true });
+      const res = await api.completeSetup(
+        { use_demo_preset: true },
+        activeSetupToken,
+      );
       setStatus(res);
       pushToast({
         tone: "success",
@@ -208,23 +279,26 @@ export function SetupWizardPage({
       if (mode === "first_run") {
         const hasAdminInput =
           ctoEmail.trim() !== "" || backupEmail.trim() !== "";
-        res = await api.completeSetup({
-          ...payload,
-          ...(hasAdminInput
-            ? {
-                cto_account: {
-                  name: ctoName.trim() || "CTO Organisasi",
-                  email: ctoEmail.trim(),
-                  password: ctoPassword,
-                },
-                backup_account: {
-                  name: backupName.trim() || "Approver Cadangan",
-                  email: backupEmail.trim(),
-                  password: backupPassword,
-                },
-              }
-            : {}),
-        });
+        res = await api.completeSetup(
+          {
+            ...payload,
+            ...(hasAdminInput
+              ? {
+                  cto_account: {
+                    name: ctoName.trim() || "CTO Organisasi",
+                    email: ctoEmail.trim(),
+                    password: ctoPassword,
+                  },
+                  backup_account: {
+                    name: backupName.trim() || "Approver Cadangan",
+                    email: backupEmail.trim(),
+                    password: backupPassword,
+                  },
+                }
+              : {}),
+          },
+          activeSetupToken,
+        );
       } else {
         res = await api.updateSetupSettings(payload);
       }
@@ -257,14 +331,14 @@ export function SetupWizardPage({
     );
   }
 
-  const totalSteps = mode === "first_run" ? 4 : 3;
+  const totalSteps = 4;
   const stepsMeta = [
     { id: 1, title: "Organisasi", icon: Building2 },
     { id: 2, title: "Database Target (RO)", icon: Database },
     { id: 3, title: "AI Provider & Key", icon: Cpu },
-    ...(mode === "first_run"
-      ? [{ id: 4, title: "Akun CTO & Cadangan", icon: Users }]
-      : []),
+    mode === "first_run"
+      ? { id: 4, title: "Akun CTO & Cadangan", icon: Users }
+      : { id: 4, title: "Manajemen Tim", icon: Users },
   ];
 
   const content = (
@@ -330,6 +404,25 @@ export function SetupWizardPage({
           <span>
             Hanya peran CTO atau Approver Cadangan (CEO / Legal) yang dapat mengubah koneksi database dan API key AI.
           </span>
+        </div>
+      )}
+
+      {mode === "first_run" && status?.setup_token_required && (
+        <div className="sekura-card p-4 space-y-2">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <KeyRound size={16} />
+            Token Setup Awal Wajib Diisi (Anti First-Run Hijacking)
+          </div>
+          <p className="text-xs opacity-75">
+            Server ini mengaktifkan proteksi <code>SEKURA_SETUP_TOKEN</code>. Masukkan token dari file <code>.env</code> server untuk menguji koneksi dan menyelesaikan setup awal.
+          </p>
+          <input
+            type="password"
+            value={setupToken}
+            onChange={(e) => setSetupToken(e.target.value)}
+            placeholder="Masukkan SEKURA_SETUP_TOKEN dari server"
+            className="w-full"
+          />
         </div>
       )}
 
@@ -684,6 +777,105 @@ export function SetupWizardPage({
                     placeholder="Kata sandi Approver Cadangan"
                   />
                 </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Step 4 (settings): Manajemen Anggota Tim */}
+        {step === 4 && mode === "settings" && (
+          <div className="space-y-5">
+            <div>
+              <h2 className="text-base font-semibold">
+                Manajemen Anggota Tim
+              </h2>
+              <p className="text-xs opacity-75 mt-1">
+                Hanya CTO atau Approver Cadangan yang dapat menambahkan akun anggota internal. Setiap penambahan akun dicatat permanen di audit log.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-3 p-4 rounded-lg border">
+                <div className="text-xs font-semibold uppercase">
+                  Tambah Anggota Baru
+                </div>
+                <label className="field">
+                  Nama Lengkap
+                  <input
+                    value={newUserName}
+                    onChange={(e) => setNewUserName(e.target.value)}
+                    disabled={!canMutate || creatingUser}
+                    placeholder="Rina DevOps"
+                  />
+                </label>
+                <label className="field">
+                  Email Perusahaan
+                  <input
+                    type="email"
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    disabled={!canMutate || creatingUser}
+                    placeholder="rina@perusahaan.id"
+                  />
+                </label>
+                <label className="field">
+                  Peran (RBAC)
+                  <select
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value as UserRole)}
+                    disabled={!canMutate || creatingUser}
+                  >
+                    <option value="engineer">Backend Engineer (Gerbang Ekspor & Lapor Manual)</option>
+                    <option value="cto">CTO (Approver Utama & Pengaturan)</option>
+                    <option value="backup_approver">Approver Cadangan: CEO / Legal</option>
+                  </select>
+                </label>
+                <label className="field">
+                  Kata Sandi Awal (min. 8 karakter)
+                  <input
+                    type="password"
+                    value={newUserPassword}
+                    onChange={(e) => setNewUserPassword(e.target.value)}
+                    disabled={!canMutate || creatingUser}
+                    placeholder="Minimal 8 karakter"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={!canMutate || creatingUser}
+                  onClick={() => void handleCreateUser()}
+                  className="btn primary w-full"
+                >
+                  {creatingUser ? "Menyimpan Akun..." : "Buat Akun Anggota"}
+                </button>
+              </div>
+
+              <div className="space-y-3 p-4 rounded-lg border">
+                <div className="text-xs font-semibold uppercase">
+                  Daftar Akun Aktif ({teamUsers.length})
+                </div>
+                {teamLoading ? (
+                  <p className="text-xs opacity-70">Memuat daftar anggota...</p>
+                ) : teamUsers.length === 0 ? (
+                  <p className="text-xs opacity-70">Belum ada anggota terdaftar.</p>
+                ) : (
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {teamUsers.map((u) => (
+                      <div
+                        key={u.id}
+                        className="p-2.5 rounded border flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{u.name}</div>
+                          <div className="opacity-75 truncate">{u.email}</div>
+                        </div>
+                        <span className="font-mono uppercase px-2 py-0.5 rounded border shrink-0">
+                          {u.role}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

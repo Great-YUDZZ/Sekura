@@ -24,8 +24,10 @@ var (
 
 // SetupStatusResponse adalah payload aman untuk frontend (tidak pernah mengandung rahasia mentah).
 type SetupStatusResponse struct {
-	SetupCompleted    bool      `json:"setup_completed"`
-	OrgName           string    `json:"org_name"`
+	SetupCompleted     bool      `json:"setup_completed"`
+	SetupTokenRequired bool      `json:"setup_token_required"`
+	DemoLoginEnabled   bool      `json:"demo_login_enabled"`
+	OrgName            string    `json:"org_name"`
 	RegulatorName     string    `json:"regulator_name"`
 	RegulatorEmail    string    `json:"regulator_email"`
 	MonitoredTables   []string  `json:"monitored_tables"`

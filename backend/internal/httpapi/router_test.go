@@ -221,3 +221,158 @@ func TestEndToEndHTTPWorkflow(t *testing.T) {
 		t.Fatalf("expected 1 dispatched notice in inbox, got %d", inboxRes.Count)
 	}
 }
+
+func TestSecurityHardeningAndTeamManagement(t *testing.T) {
+	stores := repository.NewMemoryStores()
+	// Reset setup_completed to false to test first-run setup token guard.
+	_ = stores.Settings.Save(context.Background(), repository.DefaultOrganizationSettings(false))
+
+	auth := security.NewAuthManager("test-secret-key-at-least-32-chars", false)
+	audit := service.NewAuditLogger(stores.Audit)
+	gate := service.NewGateService(stores.Permits, stores.Cases, audit)
+	report := service.NewReportService(stores.Cases, audit)
+	hitl := service.NewHITLService(stores.Cases, stores.Drafts, audit)
+	disp := service.NewDispatcherService(stores.Cases, stores.Drafts, audit)
+	hub := agent.NewSSEHub()
+	dynProv := agent.NewDynamicProvider(agent.NewMockProvider())
+	orch := agent.NewOrchestrator(dynProv, &testToolRunner{reg: tools.NewRegistry(stores)}, stores.Cases, hub)
+	secretBox := security.NewSecretBox("test-secret-key-at-least-32-chars")
+	setupSvc := service.NewSetupService(stores.Settings, stores.Users, stores.Sim, dynProv, secretBox, audit)
+
+	allowDemoFalse := false
+	router := NewRouter(Dependencies{
+		Stores:         stores,
+		Auth:           auth,
+		Gate:           gate,
+		Report:         report,
+		HITL:           hitl,
+		Dispatcher:     disp,
+		Audit:          audit,
+		Setup:          setupSvc,
+		Orchestrator:   orch,
+		SSEHub:         hub,
+		CORSOrigin:     "http://localhost:5173",
+		StorageMode:    "memory",
+		LLMProvider:    "mock-deterministic",
+		SetupToken:     "rahasia-setup-awal-2026",
+		AllowDemoLogin: &allowDemoFalse,
+	})
+
+	// 1. Demo login must be blocked when AllowDemoLogin=false
+	demoRec := doJSON(t, router, http.MethodPost, "/api/auth/demo-login", "", map[string]string{"role": "cto"})
+	if demoRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when demo-login disabled, got %d %s", demoRec.Code, demoRec.Body.String())
+	}
+
+	// 2. Setup status exposes setup_token_required=true and demo_login_enabled=false
+	statusRec := doJSON(t, router, http.MethodGet, "/api/setup/status", "", nil)
+	if statusRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on setup status, got %d", statusRec.Code)
+	}
+	var st struct {
+		SetupTokenRequired bool `json:"setup_token_required"`
+		DemoLoginEnabled   bool `json:"demo_login_enabled"`
+	}
+	_ = json.Unmarshal(statusRec.Body.Bytes(), &st)
+	if !st.SetupTokenRequired || st.DemoLoginEnabled {
+		t.Fatalf("unexpected setup status flags: %+v", st)
+	}
+
+	// 3. First-run setup without token must fail 403
+	noTokenRec := doJSON(t, router, http.MethodPost, "/api/setup/complete", "", map[string]any{"use_demo_preset": true})
+	if noTokenRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 without setup token, got %d", noTokenRec.Code)
+	}
+
+	// 4. First-run setup with valid token succeeds
+	var buf bytes.Buffer
+	_ = json.NewEncoder(&buf).Encode(map[string]any{"use_demo_preset": true})
+	req := httptest.NewRequest(http.MethodPost, "/api/setup/complete", &buf)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Sekura-Setup-Token", "rahasia-setup-awal-2026")
+	okRec := httptest.NewRecorder()
+	router.ServeHTTP(okRec, req)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 with valid setup token, got %d %s", okRec.Code, okRec.Body.String())
+	}
+
+	// 5. Login with real email/password for CTO and Engineer
+	ctoLogin := doJSON(t, router, http.MethodPost, "/api/auth/login", "", map[string]string{
+		"email":    "cto@sekura.demo",
+		"password": "sekura123",
+	})
+	if ctoLogin.Code != http.StatusOK {
+		t.Fatalf("cto login failed: %d %s", ctoLogin.Code, ctoLogin.Body.String())
+	}
+	var ctoAuth struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(ctoLogin.Body.Bytes(), &ctoAuth)
+
+	engLogin := doJSON(t, router, http.MethodPost, "/api/auth/login", "", map[string]string{
+		"email":    "eng@sekura.demo",
+		"password": "sekura123",
+	})
+	if engLogin.Code != http.StatusOK {
+		t.Fatalf("engineer login failed: %d %s", engLogin.Code, engLogin.Body.String())
+	}
+	var engAuth struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(engLogin.Body.Bytes(), &engAuth)
+
+	// 6. RBAC: Engineer must be forbidden from approver-only endpoints
+	forbiddenChecks := []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodPost, "/api/permits", map[string]any{"table_name": "customers", "max_rows": 100, "destination": "internal"}},
+		{http.MethodGet, "/api/audit", nil},
+		{http.MethodGet, "/api/inbox", nil},
+		{http.MethodGet, "/api/users", nil},
+		{http.MethodPost, "/api/users", map[string]any{"name": "Illegal", "email": "x@sekura.id", "role": "cto", "password": "password123"}},
+	}
+	for _, tc := range forbiddenChecks {
+		rec := doJSON(t, router, tc.method, tc.path, engAuth.Token, tc.body)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for engineer on %s %s, got %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 7. Team Management: CTO lists users, creates a new engineer, and new engineer can log in
+	listRec := doJSON(t, router, http.MethodGet, "/api/users", ctoAuth.Token, nil)
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 listing users as CTO, got %d", listRec.Code)
+	}
+
+	createRec := doJSON(t, router, http.MethodPost, "/api/users", ctoAuth.Token, map[string]string{
+		"name":     "Rina DevOps",
+		"email":    "rina@perusahaan.id",
+		"role":     "engineer",
+		"password": "password-kuat-2026",
+	})
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating user as CTO, got %d %s", createRec.Code, createRec.Body.String())
+	}
+
+	// Duplicate email must return 409 Conflict
+	dupRec := doJSON(t, router, http.MethodPost, "/api/users", ctoAuth.Token, map[string]string{
+		"name":     "Rina Duplicate",
+		"email":    "rina@perusahaan.id",
+		"role":     "engineer",
+		"password": "password-kuat-2026",
+	})
+	if dupRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 on duplicate email, got %d", dupRec.Code)
+	}
+
+	// Newly created user can sign in
+	newLogin := doJSON(t, router, http.MethodPost, "/api/auth/login", "", map[string]string{
+		"email":    "rina@perusahaan.id",
+		"password": "password-kuat-2026",
+	})
+	if newLogin.Code != http.StatusOK {
+		t.Fatalf("expected newly created user to login, got %d %s", newLogin.Code, newLogin.Body.String())
+	}
+}

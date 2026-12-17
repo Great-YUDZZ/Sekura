@@ -13,9 +13,10 @@ import (
 
 // AuthHandler handles login, demo-login, logout, and current-user endpoints.
 type AuthHandler struct {
-	users repository.UserRepository
-	auth  *security.AuthManager
-	audit *service.AuditLogger
+	users          repository.UserRepository
+	auth           *security.AuthManager
+	audit          *service.AuditLogger
+	allowDemoLogin bool
 }
 
 type loginRequest struct {
@@ -47,6 +48,10 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 // DemoLogin signs in directly as one of the seeded demo roles (cto, backup_approver, engineer).
 func (h *AuthHandler) DemoLogin(w http.ResponseWriter, r *http.Request) {
+	if !h.allowDemoLogin {
+		writeError(w, http.StatusForbidden, "login cepat demo dinonaktifkan pada mode produksi; gunakan email dan kata sandi")
+		return
+	}
 	var req demoLoginRequest
 	if err := decodeJSONTolerant(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "format JSON demo-login tidak valid")

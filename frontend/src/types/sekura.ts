@@ -255,6 +255,8 @@ export type SetupAIProvider = "gemini" | "openai_compat" | "mock";
 
 export interface SetupStatus {
   setup_completed: boolean;
+  setup_token_required?: boolean;
+  demo_login_enabled?: boolean;
   org_name: string;
   regulator_name: string;
   regulator_email: string;
@@ -306,4 +308,11 @@ export interface SetupUpdatePayload {
   use_demo_preset?: boolean;
   cto_account?: AdminAccountInput;
   backup_account?: AdminAccountInput;
+}
+
+export interface CreateUserPayload {
+  name: string;
+  email: string;
+  role: UserRole;
+  password: string;
 }

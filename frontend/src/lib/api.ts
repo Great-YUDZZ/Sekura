@@ -124,31 +124,43 @@ export const api = {
     return request<SetupStatus>("/api/setup/status");
   },
 
-  testSetupDB(payload: {
-    db_mode: SetupDBMode;
-    target_db_url: string;
-  }): Promise<TestDBResult> {
+  testSetupDB(
+    payload: {
+      db_mode: SetupDBMode;
+      target_db_url: string;
+    },
+    setupToken?: string,
+  ): Promise<TestDBResult> {
     return request<TestDBResult>("/api/setup/test-db", {
       method: "POST",
+      headers: setupToken ? { "X-Sekura-Setup-Token": setupToken } : undefined,
       body: JSON.stringify(payload),
     });
   },
 
-  testSetupLLM(payload: {
-    ai_provider: SetupAIProvider;
-    ai_base_url: string;
-    ai_model: string;
-    ai_api_key: string;
-  }): Promise<TestLLMResult> {
+  testSetupLLM(
+    payload: {
+      ai_provider: SetupAIProvider;
+      ai_base_url: string;
+      ai_model: string;
+      ai_api_key: string;
+    },
+    setupToken?: string,
+  ): Promise<TestLLMResult> {
     return request<TestLLMResult>("/api/setup/test-llm", {
       method: "POST",
+      headers: setupToken ? { "X-Sekura-Setup-Token": setupToken } : undefined,
       body: JSON.stringify(payload),
     });
   },
 
-  completeSetup(payload: SetupUpdatePayload): Promise<SetupStatus> {
+  completeSetup(
+    payload: SetupUpdatePayload,
+    setupToken?: string,
+  ): Promise<SetupStatus> {
     return request<SetupStatus>("/api/setup/complete", {
       method: "POST",
+      headers: setupToken ? { "X-Sekura-Setup-Token": setupToken } : undefined,
       body: JSON.stringify(payload),
     });
   },
@@ -156,6 +168,23 @@ export const api = {
   updateSetupSettings(payload: SetupUpdatePayload): Promise<SetupStatus> {
     return request<SetupStatus>("/api/setup/settings", {
       method: "PUT",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Manajemen Tim (khusus CTO / Approver Cadangan)
+  listUsers(): Promise<{ users: User[] }> {
+    return request<{ users: User[] }>("/api/users");
+  },
+
+  createUser(payload: {
+    name: string;
+    email: string;
+    role: UserRole;
+    password: string;
+  }): Promise<{ user: User }> {
+    return request<{ user: User }>("/api/users", {
+      method: "POST",
       body: JSON.stringify(payload),
     });
   },

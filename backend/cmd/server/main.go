@@ -102,21 +102,24 @@ func main() {
 	secretBox := security.NewSecretBox(cfg.JWTSecret)
 	setupSvc := service.NewSetupService(stores.Settings, stores.Users, stores.Sim, dynProvider, secretBox, auditLogger)
 
+	allowDemoLogin := cfg.AllowDemoLogin
 	router := httpapi.NewRouter(httpapi.Dependencies{
-		Stores:       stores,
-		Auth:         authManager,
-		Gate:         gateSvc,
-		Report:       reportSvc,
-		HITL:         hitlSvc,
-		Dispatcher:   dispatcherSvc,
-		Audit:        auditLogger,
-		Setup:        setupSvc,
-		Orchestrator: orchestrator,
-		SSEHub:       hub,
-		CORSOrigin:   cfg.CORSOrigin,
-		StorageMode:  storageMode,
-		LLMProvider:  dynProvider.Name(),
-		LLMNameFunc:  dynProvider.Name,
+		Stores:         stores,
+		Auth:           authManager,
+		Gate:           gateSvc,
+		Report:         reportSvc,
+		HITL:           hitlSvc,
+		Dispatcher:     dispatcherSvc,
+		Audit:          auditLogger,
+		Setup:          setupSvc,
+		Orchestrator:   orchestrator,
+		SSEHub:         hub,
+		CORSOrigin:     cfg.CORSOrigin,
+		StorageMode:    storageMode,
+		LLMProvider:    dynProvider.Name(),
+		LLMNameFunc:    dynProvider.Name,
+		SetupToken:     cfg.SetupToken,
+		AllowDemoLogin: &allowDemoLogin,
 	})
 
 	addr := ":" + cfg.Port
