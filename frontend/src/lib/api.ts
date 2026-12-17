@@ -353,14 +353,15 @@ export const api = {
   approveDraft(
     draftId: string,
     payload: DraftApprovalPayload,
-  ): Promise<{ draft: NoticeDraft; approval: Approval }> {
-    return request<{ draft: NoticeDraft; approval: Approval }>(
-      `/api/drafts/${encodeURIComponent(draftId)}/approve`,
-      {
-        method: "POST",
-        body: JSON.stringify(payload),
-      },
-    );
+  ): Promise<{ draft: NoticeDraft; approval: Approval; hitl_token?: string }> {
+    return request<{
+      draft: NoticeDraft;
+      approval: Approval;
+      hitl_token?: string;
+    }>(`/api/drafts/${encodeURIComponent(draftId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
   },
 
   rejectDraft(
@@ -376,11 +377,15 @@ export const api = {
     );
   },
 
-  dispatchDraft(draftId: string): Promise<{ notice: DispatchedNotice }> {
+  dispatchDraft(
+    draftId: string,
+    hitlToken: string,
+  ): Promise<{ notice: DispatchedNotice }> {
     return request<{ notice: DispatchedNotice }>(
       `/api/drafts/${encodeURIComponent(draftId)}/dispatch`,
       {
         method: "POST",
+        body: JSON.stringify({ hitl_token: hitlToken }),
       },
     );
   },

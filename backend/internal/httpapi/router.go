@@ -168,7 +168,7 @@ func corsMiddleware(allowedOrigin string) func(http.Handler) http.Handler {
 				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Sekura-Setup-Token")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Sekura-Setup-Token, X-Sekura-HITL-Token")
 			}
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -254,7 +254,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, repository.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, domain.ErrSeparationOfDuties), errors.Is(err, domain.ErrUnauthorizedRole):
+	case errors.Is(err, domain.ErrSeparationOfDuties), errors.Is(err, domain.ErrUnauthorizedRole), errors.Is(err, service.ErrInvalidHITLToken):
 		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, domain.ErrInvalidTransition), errors.Is(err, service.ErrDraftHashMismatch):
 		writeError(w, http.StatusConflict, err.Error())

@@ -184,8 +184,26 @@ func TestEndToEndHTTPWorkflow(t *testing.T) {
 	if appRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on approve draft, got %d %s", appRec.Code, appRec.Body.String())
 	}
+	var appRes struct {
+		HITLToken string `json:"hitl_token"`
+	}
+	_ = json.Unmarshal(appRec.Body.Bytes(), &appRes)
+	if appRes.HITLToken == "" {
+		t.Fatalf("expected non-empty hitl_token in approve response")
+	}
 
-	dispRec := doJSON(t, router, http.MethodPost, "/api/drafts/"+draftRes.Draft.ID+"/dispatch", ctoAuth.Token, nil)
+	// Forged hitl_token must be rejected with 403 Forbidden
+	badDispRec := doJSON(t, router, http.MethodPost, "/api/drafts/"+draftRes.Draft.ID+"/dispatch", ctoAuth.Token, map[string]string{
+		"hitl_token": "token-palsu-tidak-terdaftar",
+	})
+	if badDispRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 on forged hitl_token dispatch, got %d %s", badDispRec.Code, badDispRec.Body.String())
+	}
+
+	// Valid hitl_token succeeds
+	dispRec := doJSON(t, router, http.MethodPost, "/api/drafts/"+draftRes.Draft.ID+"/dispatch", ctoAuth.Token, map[string]string{
+		"hitl_token": appRes.HITLToken,
+	})
 	if dispRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on dispatch draft, got %d %s", dispRec.Code, dispRec.Body.String())
 	}
